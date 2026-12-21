@@ -1,9 +1,10 @@
 import logging
 import random
 from collections.abc import Iterable
+from contextlib import ExitStack
 
 from django.conf import settings
-from django.db import DatabaseError, router, transaction
+from django.db import DatabaseError, connections, router, transaction
 from django.db.models.sql.compiler import SQLCompiler
 from django.urls import NoReverseMatch, reverse
 from django.utils import timezone
@@ -16,7 +17,7 @@ from silk.errors import SilkNotConfigured
 from silk.model_factory import RequestModelFactory, ResponseModelFactory
 from silk.profiling import dynamic
 from silk.profiling.profiler import silk_meta_profiler
-from silk.sql import execute_sql
+from silk.sql import execute_sql, execute_wrapper
 
 Logger = logging.getLogger('silk.middleware')
 
@@ -127,7 +128,13 @@ class SilkyMiddleware:
         # after refreshing the page.
         request.silk_filters = {}
 
-        response = self.get_response(request)
+        if getattr(request, 'silk_is_intercepted', False):
+            with ExitStack() as stack:
+                for conn in connections.all():
+                    stack.enter_context(conn.execute_wrapper(execute_wrapper))
+                response = self.get_response(request)
+        else:
+            response = self.get_response(request)
 
         response = self.process_response(request, response)
 
