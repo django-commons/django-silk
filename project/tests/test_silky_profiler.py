@@ -63,6 +63,28 @@ class TestProfilerRequests(TestCase):
         self.assertEqual(len({id(p) for p in profiles}), 3)
         self.assertEqual(sorted(p.get('exception_raised', False) for p in profiles), [False, False, True])
 
+    def test_decorator_subclass(self):
+        DataCollector().configure(Request.objects.create(path='/to/somewhere'))
+        instances = []
+
+        class CustomProfile(silk_profile):
+            def _start_queries(self):
+                instances.append(self)
+                super()._start_queries()
+
+        custom_profile = CustomProfile(name='custom_profile')
+
+        @custom_profile
+        def func():
+            pass
+
+        func()
+        self.assertEqual(len(instances), 1)
+        self.assertIsInstance(instances[0], CustomProfile)
+        self.assertIsNot(instances[0], custom_profile)
+        profile = list(DataCollector().profiles.values())[0]
+        self.assertEqual(profile['name'], 'custom_profile')
+
 
 class TestProfilertContextManager(TestCase):
     @classmethod

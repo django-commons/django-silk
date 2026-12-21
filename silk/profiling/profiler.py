@@ -138,7 +138,7 @@ class silk_profile:
                 @wraps(view_func)
                 def wrapped_target(*args, **kwargs):
                     # Per-call state, so recursive and concurrent calls get their own profile.
-                    profiler = silk_profile(self.name, self._dynamic)
+                    profiler = type(self)(self.name, self._dynamic)
                     with silk_meta_profiler():
                         try:
                             func_code = target.__code__
