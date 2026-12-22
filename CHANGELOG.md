@@ -1,10 +1,35 @@
 # Change Log
 ## Unreleased
 
+
+## [5.7.0](https://github.com/django-commons/django-silk/tree/5.7.0) (2026-12-20)
+:release-by: Albert Wang (@albertyw)
+[Full Changelog](https://github.com/django-commons/django-silk/compare/5.6.0..5.7.0)
+
+This will be the final release to support Python 3.10.
+
+**Features/Enhancements:**
+
+ - Add SILKY_INTERCEPT_STATUS_CODES setting to only record requests with matching response status codes (#922) @AdrianVillegas2416
+ - Add SILKY_EXPLAIN_QUERIES setting to disable EXPLAIN queries (#939) @Alikhan7RK
+
+**Fixes:**
+
+ - Serialize JSON array bodies in the curl snippet (#928) @youdie006
+ - Record two-character response header values correctly (#936) @imsurya26
+ - Skip EXPLAIN for failed queries so the original database error is raised (#927) @gabesgh
+ - Give each silk_profile decorator call its own profile (#937) @imsurya26
+
 **Maintenance and Cleanup:**
 
- - Switched to trusted publisher release process with Django Commons
- - Switch from Jazzband org to Django Commons
+ - Move test dependencies from requirements.txt into a pyproject.toml dependency group (#914) @albertyw
+ - Drop redundant pygments pin from test dependencies (#923) @albertyw
+ - Fix flaky profile parser test when GC finalizers run during profiling (#925) @albertyw
+ - Require approval for Jazzband uploads (#929) @jezdez
+ - Switch from Jazzband to Django Commons, with a trusted publisher release process (#938) @tim-schilling
+ - Fix typo in TestAnalyzeQueries teardown (#945) @Alikhan7RK
+ - Fix flaky profiler timing tests by allowing for normal sleep overshoot (#946) @albertyw
+ - Drop vulnerable pillow test dependency by using FileField for example app photos (#934) @albertyw
 
 
 ## [5.6.0](https://github.com/django-commons/django-silk/tree/5.6.0) (2026-09-11)
