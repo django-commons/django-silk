@@ -38,6 +38,20 @@ a huge impact on space/time performance. This behaviour can be configured with f
 	SILKY_MAX_RESPONSE_BODY_SIZE = 1024  # If response body>1024kb, ignore
 
 
+Sensitive data
+--------------
+
+Silk masks the ``Cookie`` request header before storing the request, so its value is neither kept in
+the database nor shown in the UI. Set the following in ``settings.py`` if you need the cookies for
+debugging:
+
+.. code-block:: python
+
+    SILKY_HIDE_COOKIES = False  # keep the Cookie header as the client sent it
+
+The default is ``True``.
+
+
 Meta-Profiling
 --------------
 
@@ -97,3 +111,28 @@ To pass additional parameters for profiling when supported by the DBMS (e.g. ``V
 .. code-block:: python
 
     SILKY_EXPLAIN_FLAGS = {'format': 'JSON', 'costs': True}
+
+
+Ignoring queries
+----------------
+
+Queries that contain any of the given strings are not recorded. This keeps noisy statements out of
+the profile, for example a health check or a session lookup made on every request:
+
+.. code-block:: python
+
+    SILKY_IGNORE_QUERIES = ['pg_sleep', 'django_session']
+
+The default is an empty list, which records every query.
+
+
+Clearing data
+-------------
+
+The "Clear DB" page of the Silk UI removes the recorded requests, responses, queries and profiles.
+When the Python profiler writes its results to files under ``SILKY_PYTHON_PROFILER_RESULT_PATH``,
+those files are left in place by default; set this to delete them as well when the database is cleared:
+
+.. code-block:: python
+
+    SILKY_DELETE_PROFILES = True
