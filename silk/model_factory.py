@@ -51,10 +51,39 @@ def _parse_content_type(content_type):
     return content_type, char_set
 
 
+CLEANSED_SUBSTITUTE = '********************'
+
+
+def _mask_sensitive_json(obj, sensitive_keys):
+    """Recursively mask sensitive keys and matching scalar values in parsed JSON."""
+    key_string = '|'.join(sensitive_keys)
+    if not key_string:
+        return obj
+
+    pattern = re.compile(key_string, re.I)
+
+    def replace_pattern_values(value):
+        if isinstance(value, dict):
+            for key in value.keys():
+                if pattern.search(key):
+                    value[key] = CLEANSED_SUBSTITUTE
+                else:
+                    value[key] = replace_pattern_values(value[key])
+        elif isinstance(value, list):
+            for index, item in enumerate(value):
+                value[index] = replace_pattern_values(item)
+        else:
+            if pattern.search(str(value)):
+                return CLEANSED_SUBSTITUTE
+        return value
+
+    return replace_pattern_values(obj)
+
+
 class RequestModelFactory:
     """Produce Request models from Django request objects"""
     # String to replace on masking
-    CLEANSED_SUBSTITUTE = '********************'
+    CLEANSED_SUBSTITUTE = CLEANSED_SUBSTITUTE
 
     def __init__(self, request):
         super().__init__()
@@ -89,22 +118,6 @@ class RequestModelFactory:
         sensitive_keys = SilkyConfig().SILKY_SENSITIVE_KEYS
         key_string = '|'.join(sensitive_keys)
 
-        def replace_pattern_values(obj):
-            pattern = re.compile(key_string, re.I)
-            if isinstance(obj, dict):
-                for key in obj.keys():
-                    if key_string and pattern.search(key):
-                        obj[key] = RequestModelFactory.CLEANSED_SUBSTITUTE
-                    else:
-                        obj[key] = replace_pattern_values(obj[key])
-            elif isinstance(obj, list):
-                for index, item in enumerate(obj):
-                    obj[index] = replace_pattern_values(item)
-            else:
-                if key_string and pattern.search(str(obj)):
-                    return RequestModelFactory.CLEANSED_SUBSTITUTE
-            return obj
-
         try:
             json_body = json.loads(body)
         except Exception as e:
@@ -115,7 +128,10 @@ class RequestModelFactory:
                 except Exception:
                     Logger.debug(f'{str(e)}')
         else:
-            body = json.dumps(replace_pattern_values(json_body), ensure_ascii=SilkyConfig().SILKY_JSON_ENSURE_ASCII)
+            body = json.dumps(
+                _mask_sensitive_json(json_body, sensitive_keys),
+                ensure_ascii=SilkyConfig().SILKY_JSON_ENSURE_ASCII,
+            )
 
         return body
 
@@ -282,14 +298,26 @@ class ResponseModelFactory:
             if content and content_type in content_types_parseable:
                 # TODO: Perhaps theres a way to format the JSON without parsing it?
                 try:
-                    body = json.dumps(json.loads(content), sort_keys=True, indent=4
-                                      , ensure_ascii=SilkyConfig().SILKY_JSON_ENSURE_ASCII)
+                    parsed = json.loads(content)
                 except (TypeError, ValueError):
                     if content_type in content_types_json:
                         Logger.warning(
                             'Response to request with pk %s has content type %s but was unable to parse it'
                             % (self.request.pk, content_type)
                         )
+                else:
+                    ensure_ascii = SilkyConfig().SILKY_JSON_ENSURE_ASCII
+                    if SilkyConfig().SILKY_MASK_RESPONSE_BODY:
+                        parsed = _mask_sensitive_json(parsed, SilkyConfig().SILKY_SENSITIVE_KEYS)
+                        masked_str = json.dumps(parsed, ensure_ascii=ensure_ascii)
+                        if isinstance(content, bytes):
+                            try:
+                                content = masked_str.encode(char_set or 'utf-8')
+                            except LookupError:
+                                content = masked_str.encode('utf-8')
+                        else:
+                            content = masked_str
+                    body = json.dumps(parsed, sort_keys=True, indent=4, ensure_ascii=ensure_ascii)
         return body, content
 
     def construct_response_model(self):

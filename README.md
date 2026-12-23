@@ -567,7 +567,7 @@ SILKY_EXPLAIN_QUERIES = False
 Queries are still recorded, but no query plan is stored or shown. `SILKY_ANALYZE_QUERIES` and `SILKY_EXPLAIN_FLAGS` have no effect when this is `False`.
 
 
-### Masking sensitive data on request body
+### Masking sensitive data on request and response bodies
 
 By default, Silk is filtering values that contains the following keys (they are case insensitive)
 
@@ -579,6 +579,12 @@ But sometimes, you might want to have your own sensitive keywords, then above co
 
 ```python
 SILKY_SENSITIVE_KEYS = {'custom-password'}
+```
+
+To also mask sensitive keys in recorded JSON response bodies (both `body` and `raw_body`), enable:
+
+```python
+SILKY_MASK_RESPONSE_BODY = True  # Default is False
 ```
 
 
