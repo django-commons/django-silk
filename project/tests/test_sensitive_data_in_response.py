@@ -31,10 +31,12 @@ class MaskSensitiveDataInResponseTest(TestCase):
         )
         SilkyConfig().SILKY_MASK_RESPONSE_BODY = False
         SilkyConfig().SILKY_SENSITIVE_KEYS = DEFAULT_SENSITIVE_KEYS
+        SilkyConfig().SILKY_JSON_ENSURE_ASCII = True
 
     def tearDown(self):
         SilkyConfig().SILKY_MASK_RESPONSE_BODY = False
         SilkyConfig().SILKY_SENSITIVE_KEYS = DEFAULT_SENSITIVE_KEYS
+        SilkyConfig().SILKY_JSON_ENSURE_ASCII = True
 
     def _build_factory(self, response):
         with patch('silk.model_factory.DataCollector') as mock_collector:
@@ -122,19 +124,23 @@ class MaskSensitiveDataInResponseTest(TestCase):
         self.assertEqual(json.loads(body), payload)
         self.assertEqual(json.loads(content), payload)
 
-    def test_handles_invalid_charset_fallback(self):
+    def test_masks_non_ascii_with_ensure_ascii_false(self):
         SilkyConfig().SILKY_MASK_RESPONSE_BODY = True
-        payload = {'token': 'secretvalue', 'ok': True}
+        SilkyConfig().SILKY_JSON_ENSURE_ASCII = False
+        payload = {'token': 'secreto', 'label': 'café'}
         response = _make_mock_response(
-            json.dumps(payload).encode('utf-8'),
-            content_type='application/json; charset=not-a-real-charset',
+            json.dumps(payload, ensure_ascii=False).encode('utf-8'),
+            content_type='application/json; charset=ascii',
         )
         factory = self._build_factory(response)
 
         body, content = factory.body()
-        self.assertEqual(json.loads(body)['token'], CLEANSED)
-        self.assertEqual(json.loads(content.decode('utf-8'))['token'], CLEANSED)
-        self.assertTrue(json.loads(content.decode('utf-8'))['ok'])
+        decoded_body = json.loads(body)
+        decoded_content = json.loads(content.decode('utf-8'))
+        self.assertEqual(decoded_body['token'], CLEANSED)
+        self.assertEqual(decoded_body['label'], 'café')
+        self.assertEqual(decoded_content['token'], CLEANSED)
+        self.assertEqual(decoded_content['label'], 'café')
 
     def test_leaves_non_json_and_binary_responses_untouched(self):
         SilkyConfig().SILKY_MASK_RESPONSE_BODY = True
@@ -158,6 +164,22 @@ class MaskSensitiveDataInResponseTest(TestCase):
 
         with self.assertLogs('silk.model_factory', level='WARNING'):
             body, content = factory.body()
+
+        self.assertEqual(body, '')
+        self.assertEqual(content, 'Raw body not parseable.')
+
+        with self.assertLogs('silk.model_factory', level='WARNING'):
+            silky_response = factory.construct_response_model()
+
+        self.assertEqual(
+            base64.b64decode(silky_response.raw_body).decode('utf-8'),
+            'Raw body not parseable.',
+        )
+
+        SilkyConfig().SILKY_MASK_RESPONSE_BODY = False
+        unmasked_factory = self._build_factory(_make_mock_response(invalid_json, content_type='application/json'))
+        with self.assertLogs('silk.model_factory', level='WARNING'):
+            body, content = unmasked_factory.body()
 
         self.assertEqual(body, '')
         self.assertEqual(content, invalid_json)

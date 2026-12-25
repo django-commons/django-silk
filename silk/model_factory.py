@@ -305,16 +305,15 @@ class ResponseModelFactory:
                             'Response to request with pk %s has content type %s but was unable to parse it'
                             % (self.request.pk, content_type)
                         )
+                        if SilkyConfig().SILKY_MASK_RESPONSE_BODY:
+                            content = 'Raw body not parseable.'
                 else:
                     ensure_ascii = SilkyConfig().SILKY_JSON_ENSURE_ASCII
                     if SilkyConfig().SILKY_MASK_RESPONSE_BODY:
                         parsed = _mask_sensitive_json(parsed, SilkyConfig().SILKY_SENSITIVE_KEYS)
                         masked_str = json.dumps(parsed, ensure_ascii=ensure_ascii)
                         if isinstance(content, bytes):
-                            try:
-                                content = masked_str.encode(char_set or 'utf-8')
-                            except LookupError:
-                                content = masked_str.encode('utf-8')
+                            content = masked_str.encode('utf-8')
                         else:
                             content = masked_str
                     body = json.dumps(parsed, sort_keys=True, indent=4, ensure_ascii=ensure_ascii)
