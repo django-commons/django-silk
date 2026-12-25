@@ -2,12 +2,14 @@ import random
 import unittest
 from unittest.mock import Mock
 
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 
 from silk.middleware import silky_reverse
 from silk.views.requests import RequestsView
 
-from .factories import RequestMinFactory
+from .factories import RequestMinFactory, ResponseFactory, SQLQueryFactory
 from .test_lib.assertion import dict_contains
 from .test_lib.mock_suite import MockSuite
 
@@ -187,3 +189,33 @@ class TestOrderingRequestView(TestCase):
                           sort_field='time_taken')
         self.assertSorted(objects=RequestsView()._get_objects(order_by='db_time'),
                           sort_field='db_time')
+
+
+class TestRequestListQueries(TestCase):
+    def add_requests(self, n):
+        for _ in range(n):
+            response = ResponseFactory()
+            SQLQueryFactory(request=response.request, time_taken=1.5)
+            SQLQueryFactory(request=response.request, time_taken=2.0)
+
+    def page_queries(self):
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.get(silky_reverse('requests'))
+        self.assertEqual(response.status_code, 200)
+        return len(queries)
+
+    def test_query_count_does_not_grow_with_requests(self):
+        self.add_requests(2)
+        two_requests = self.page_queries()
+        self.add_requests(8)
+        self.assertEqual(self.page_queries(), two_requests)
+
+    def test_time_spent_on_sql_queries_is_annotated(self):
+        self.add_requests(3)
+        RequestMinFactory()  # a request without queries
+        objects = list(RequestsView()._get_objects())
+        self.assertEqual(len(objects), 4)
+        with self.assertNumQueries(0):
+            times = sorted(r.time_spent_on_sql_queries for r in objects)
+            [r.response for r in objects if hasattr(r, 'response')]
+        self.assertEqual(times, [0.0, 3.5, 3.5, 3.5])

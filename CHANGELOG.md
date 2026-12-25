@@ -1,6 +1,10 @@
 # Change Log
 ## Unreleased
 
+**Fixes:**
+
+ - The requests list loads each request's response and SQL time with the page, instead of two queries per listed request
+
 **Maintenance and Cleanup:**
 
  - Switched to trusted publisher release process with Django Commons

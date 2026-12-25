@@ -1,11 +1,11 @@
-from django.db.models import Q, Sum
+from django.db.models import FloatField, Q, Sum
 from django.shortcuts import render
 from django.template.context_processors import csrf
 from django.utils.decorators import method_decorator
 from django.views.generic import View
 
 from silk.auth import login_possibly_required, permissions_possibly_required
-from silk.models import Request, Response
+from silk.models import Request, Response, SQLQuery
 from silk.request_filters import BaseFilter, FiltersManager, filters_from_request
 
 __author__ = 'mtford'
@@ -112,7 +112,7 @@ class RequestsView(View):
             filters = []
         if not show:
             show = self.default_show
-        query_set = Request.objects.all()
+        query_set = Request.objects.prefetch_related('response')
         if not order_by:
             order_by = self.default_order_by
         if not order_dir:
@@ -128,7 +128,19 @@ class RequestsView(View):
         for f in filters:
             query_set = f.contribute_to_query_set(query_set)
             query_set = query_set.filter(f)
-        return query_set[:show]
+        objects = list(query_set[:show])
+        # The list shows the SQL time of each request: one separate query for
+        # the page, as a subquery on the request table is slow on MariaDB.
+        totals = dict(
+            SQLQuery.objects.filter(request__in=[r.pk for r in objects])
+            .order_by()
+            .values('request')
+            .annotate(total=Sum('time_taken', output_field=FloatField()))
+            .values_list('request', 'total')
+        )
+        for r in objects:
+            r.sql_time_taken = totals.get(r.pk) or 0.0
+        return objects
 
     def _create_context(self, request):
         raw_filters = self.filters_manager.get(request).copy()

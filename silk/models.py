@@ -129,6 +129,9 @@ class Request(models.Model):
         """"
         Calculate the total time spent in milliseconds on SQL queries using Django aggregates.
         """
+        if 'sql_time_taken' in self.__dict__:
+            # Annotated by the request list, so it takes no query per request.
+            return self.sql_time_taken or 0.0
         result = SQLQuery.objects.filter(request=self).aggregate(
             total_time=Sum('time_taken', output_field=FloatField())
         )
