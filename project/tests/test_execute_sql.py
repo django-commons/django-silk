@@ -157,6 +157,27 @@ class TestCollectorInteraction(BaseTestCase):
         self.assertNotIn(prefix, params)
         self.assertFalse(mock_cursor.execute.called)
 
+    def test_explain_already_explained(self):
+        """QuerySet.explain() queries must not get a second prefix, even if it differs from silk's (#650)"""
+        for silk_prefix, query_prefix in (
+            ('EXPLAIN', 'EXPLAIN'),
+            ('EXPLAIN', 'EXPLAIN (ANALYZE true)'),
+            ('EXPLAIN (ANALYZE true)', 'EXPLAIN'),
+            ('EXPLAIN FORMAT=TREE', 'EXPLAIN FORMAT=JSON'),
+            # MariaDB
+            ('ANALYZE', 'EXPLAIN'),
+            ('EXPLAIN', 'ANALYZE'),
+        ):
+            with self.subTest(silk_prefix=silk_prefix, query_prefix=query_prefix):
+                DataCollector().configure(request=Request.objects.create(path='/path/to/somewhere'))
+                sql, params = mock_sql(_simple_mock_query_params)
+                explained_query = f"{query_prefix} {_simple_mock_query_sql}"
+                sql.as_sql.return_value = (explained_query, params)
+                sql.connection.ops.explain_query_prefix.return_value = silk_prefix
+                mock_cursor = sql.connection.cursor.return_value.__enter__.return_value
+                execute_sql(sql)
+                mock_cursor.execute.assert_called_once_with(explained_query, params)
+
 
 class TestExplainQueriesDisabled(BaseTestCase):
     def setUp(self):

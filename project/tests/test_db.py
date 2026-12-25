@@ -118,3 +118,23 @@ class TestFailedQueryInTransaction(TestCase):
             with transaction.atomic():
                 # A duplicate primary key fails on every database backend
                 Blind.objects.filter(id=second.id).update(id=first.id)
+
+
+class TestExplainQuerySet(TestCase):
+    """QuerySet.explain() must work when its options differ from silk's own EXPLAIN (#650)"""
+
+    def setUp(self):
+        # Wrap queries the same way SilkyMiddleware.process_request does
+        if not hasattr(SQLCompiler, '_execute_sql'):
+            SQLCompiler._execute_sql = SQLCompiler.execute_sql
+            SQLCompiler.execute_sql = execute_sql
+        SilkyConfig().SILKY_ANALYZE_QUERIES = True
+        DataCollector().configure(Request(path='/path/to/somewhere'), should_profile=False)
+
+    def tearDown(self):
+        SilkyConfig().SILKY_ANALYZE_QUERIES = False
+
+    def test_explain_without_analyze(self):
+        self.assertTrue(Blind.objects.all().explain())
+        query = list(DataCollector().queries.values())[0]
+        self.assertTrue(query['analysis'])

@@ -55,8 +55,9 @@ def _explain_query(connection, q, params):
 
         # currently we cannot use explain() method
         # for queries other than `select`
-        if q.upper().startswith(prefix.upper()):
-            # to avoid "EXPLAIN EXPLAIN", do not add prefix
+        if q.upper().startswith((prefix.upper(), 'EXPLAIN', 'ANALYZE')):
+            # to avoid "EXPLAIN EXPLAIN", do not add prefix. The options given to
+            # QuerySet.explain() can differ from ours, and MariaDB uses "ANALYZE".
             prefixed_query = q
         else:
             prefixed_query = f"{prefix} {q}"
