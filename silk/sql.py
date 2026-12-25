@@ -13,7 +13,7 @@ from silk.config import SilkyConfig
 Logger = logging.getLogger('silk.sql')
 
 _sql_state = threading.local()
-_EXPLAINABLE_PREFIXES = ('SELECT', 'WITH', 'INSERT', 'UPDATE', 'DELETE')
+_EXPLAINABLE_PREFIXES = ('SELECT',)
 
 
 @contextmanager

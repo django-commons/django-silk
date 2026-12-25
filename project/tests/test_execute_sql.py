@@ -326,3 +326,46 @@ class TestManualSqlExecution(BaseTestCase):
         self.assertEqual(len(DataCollector().queries), 1)
         query = list(DataCollector().queries.values())[0]
         self.assertIsNone(query.get('analysis'))
+
+    def test_non_select_manual_queries_skip_explain(self):
+        factory = RequestFactory()
+        request = factory.get('/dml-manual/')
+
+        def view(_req):
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    'INSERT INTO example_app_blind (photo, name, child_safe) VALUES (%s, %s, %s)',
+                    ['', 'manual_insert', False],
+                )
+                cursor.execute(
+                    'UPDATE example_app_blind SET name = %s WHERE name = %s',
+                    ['manual_updated', 'manual_insert'],
+                )
+                cursor.execute(
+                    'DELETE FROM example_app_blind WHERE name = %s',
+                    ['manual_updated'],
+                )
+            return HttpResponse('ok')
+
+        middleware = SilkyMiddleware(view)
+        response = middleware(request)
+        self.assertEqual(response.status_code, 200)
+
+        recorded = list(SQLQuery.objects.filter(request__path='/dml-manual/'))
+        self.assertEqual(len(recorded), 3)
+        for q in recorded:
+            self.assertIsNone(q.analysis)
+
+    def test_with_cte_manual_query_skips_explain(self):
+        DataCollector().configure(request=Request.objects.create(path='/with-manual/'))
+        mock_execute = Mock(return_value=None)
+        execute_wrapper(
+            mock_execute,
+            'WITH cte AS (SELECT 1) SELECT * FROM cte',
+            (),
+            False,
+            {'connection': connection},
+        )
+        self.assertEqual(len(DataCollector().queries), 1)
+        query = list(DataCollector().queries.values())[0]
+        self.assertIsNone(query.get('analysis'))
