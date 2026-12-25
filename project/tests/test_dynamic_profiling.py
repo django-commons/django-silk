@@ -1,3 +1,4 @@
+from functools import wraps
 from unittest.mock import patch
 
 from django.test import TestCase
@@ -8,6 +9,7 @@ from silk.profiling.dynamic import (
     _get_parent_module,
     profile_function_or_method,
 )
+from silk.profiling.profiler import silk_profile
 
 from .test_lib.assertion import dict_contains
 from .util import mock_data_collector
@@ -46,6 +48,10 @@ class TestGetParentModule(TestCase):
 class MyClass:
     def foo(self):
         pass
+
+
+class MySubclass(MyClass):
+    pass
 
 
 def foo():
@@ -97,3 +103,46 @@ class TestProfileFunction(TestCase):
                 'name': 'test',
                 'line_num': line_num
             }, call_args))
+
+    def _profile_names(self, func):
+        dc = mock_data_collector()
+        with patch('silk.profiling.profiler.DataCollector', return_value=dc):
+            func()
+        return [call.args[0]['name'] for call in dc.register_profile.call_args_list]
+
+    def test_repeated_method_is_wrapped_once(self):
+        with patch.object(MyClass, 'foo', MyClass.foo):
+            for _ in range(3):
+                profile_function_or_method('tests.test_dynamic_profiling', 'MyClass.foo', 'test')
+                # Resolves to the wrapper already installed on the parent class
+                profile_function_or_method('tests.test_dynamic_profiling', 'MySubclass.foo', 'test')
+            self.assertEqual(self._profile_names(MyClass().foo), ['test'])
+            self.assertEqual(self._profile_names(MySubclass().foo), ['test'])
+
+    def test_silk_profile_decorated_function_is_wrapped_once(self):
+        @silk_profile(name='static')
+        def decorated():
+            pass
+
+        with patch(f'{__name__}.foo', decorated):
+            for _ in range(3):
+                profile_function_or_method('tests.test_dynamic_profiling', 'foo', 'dynamic')
+            self.assertEqual(self._profile_names(foo), ['static', 'dynamic'])
+
+    def test_decorated_wrapper_is_wrapped_once(self):
+        def bar():
+            pass
+
+        with patch(f'{__name__}.foo', bar):
+            profile_function_or_method('tests.test_dynamic_profiling', 'foo', 'inner')
+            wrapper = foo
+
+            # functools.wraps also copies the attributes of the wrapper
+            @wraps(wrapper)
+            def decorated():
+                wrapper()
+
+            with patch(f'{__name__}.foo', decorated):
+                for _ in range(3):
+                    profile_function_or_method('tests.test_dynamic_profiling', 'foo', 'outer')
+                self.assertEqual(self._profile_names(foo), ['inner', 'outer'])

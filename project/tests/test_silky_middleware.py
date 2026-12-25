@@ -34,6 +34,36 @@ class TestApplyDynamicMappings(TestCase):
             foo()  # Should be wrapped in a decorator
             self.assertTrue(mock_DataCollector.return_value.register_profile.call_count)
 
+    def test_dynamic_decorator_applied_once_across_requests(self):
+        """
+        Regression test for
+        https://github.com/django-commons/django-silk/issues/633
+
+        The mappings are applied on every request, which must not wrap
+        the function in yet another decorator each time.
+        """
+        from .data import dynamic
+        original = dynamic.foo2
+        middleware = SilkyMiddleware(fake_get_response)
+        SilkyConfig().SILKY_DYNAMIC_PROFILING = [
+            {
+                'module': 'tests.data.dynamic',
+                'function': 'foo2'
+            }
+        ]
+        with patch.object(dynamic, 'foo2', original):
+            for _ in range(3):
+                middleware._apply_dynamic_mappings()
+
+            mock = mock_data_collector()
+            with patch('silk.profiling.profiler.DataCollector', return_value=mock):
+                dynamic.foo2()
+
+        self.assertEqual(mock.register_profile.call_count, 1)
+        profile = mock.register_profile.call_args[0][0]
+        self.assertEqual(profile['file_path'], original.__code__.co_filename)
+        self.assertEqual(profile['line_num'], original.__code__.co_firstlineno)
+
     def test_dynamic_context_manager(self):
         middleware = SilkyMiddleware(fake_get_response)
         SilkyConfig().SILKY_DYNAMIC_PROFILING = [

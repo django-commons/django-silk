@@ -47,6 +47,9 @@ def profile_function_or_method(module, func, name=None):
     """
     Programmatically apply a decorator to a function in a given module [+ class]
 
+    The middleware calls this on every request, so a function that already resolves to a decorator
+    applied here is left alone rather than being wrapped again.
+
     @param module: module object or module name in form 'path.to.module'
     @param func: function object or function name in form 'foo' or 'Class.method'
     """
@@ -55,7 +58,13 @@ def profile_function_or_method(module, func, name=None):
     decorator = silk_profile(name, _dynamic=True)
     func_name = func
     cls, func = _get_func(module, func_name)
+    # The marker refers to the wrapper itself because functools.wraps copies attributes, so another
+    # decorator applied on top of the wrapper would otherwise look like it had been profiled too.
+    if getattr(func, '_silk_dynamic_profiled', None) is func:
+        return
     wrapped_target = decorator(func)
+    if wrapped_target is not func:  # silk_profile returns func unchanged if silk is not installed
+        wrapped_target._silk_dynamic_profiled = wrapped_target
     if cls:
         setattr(cls, func_name.split('.')[-1], wrapped_target)
     else:
