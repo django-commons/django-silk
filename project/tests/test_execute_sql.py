@@ -1,13 +1,16 @@
 from unittest.mock import Mock, NonCallableMagicMock, NonCallableMock, patch
 
-from django.db import DatabaseError, IntegrityError, InternalError
-from django.test import TestCase
+from django.db import DatabaseError, IntegrityError, InternalError, connection
+from django.http import HttpResponse
+from django.test import RequestFactory, TestCase
 from django.utils.encoding import force_str
+from example_app.models import Blind
 
 from silk.collector import DataCollector
 from silk.config import SilkyConfig
+from silk.middleware import SilkyMiddleware
 from silk.models import Request, SQLQuery
-from silk.sql import execute_sql
+from silk.sql import execute_sql, execute_wrapper
 
 from .util import delete_all_models
 
@@ -210,5 +213,159 @@ class TestFailedQuery(BaseTestCase):
         with self.assertRaises(DatabaseError):
             execute_sql(self.sql)
         self.assertEqual(1, len(DataCollector().queries))
+        query = list(DataCollector().queries.values())[0]
+        self.assertIsNone(query.get('analysis'))
+
+
+class TestManualSqlExecution(BaseTestCase):
+    """Manual cursor.execute and RawQuerySet queries are captured (#80)."""
+
+    def test_cursor_execute_recorded_via_middleware(self):
+        Blind.objects.create(name='manual_target')
+        factory = RequestFactory()
+        request = factory.get('/manual-sql/')
+
+        def view(_req):
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    'SELECT name FROM example_app_blind WHERE name = %s',
+                    ['manual_target'],
+                )
+                row = cursor.fetchone()
+            return HttpResponse(row[0] if row else '')
+
+        middleware = SilkyMiddleware(view)
+        response = middleware(request)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.content, b'manual_target')
+
+        recorded = list(SQLQuery.objects.filter(request__path='/manual-sql/'))
+        self.assertEqual(len(recorded), 1)
+        self.assertIn('manual_target', recorded[0].query)
+        self.assertIsNotNone(recorded[0].analysis)
+
+    def test_raw_queryset_recorded_via_middleware(self):
+        Blind.objects.create(name='raw_qs_item')
+        factory = RequestFactory()
+        request = factory.get('/raw-queryset/')
+
+        def view(_req):
+            items = list(Blind.objects.raw('SELECT * FROM example_app_blind WHERE name = %s', ['raw_qs_item']))
+            return HttpResponse(items[0].name if items else '')
+
+        middleware = SilkyMiddleware(view)
+        response = middleware(request)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.content, b'raw_qs_item')
+
+        recorded = list(SQLQuery.objects.filter(request__path='/raw-queryset/'))
+        self.assertEqual(len(recorded), 1)
+        self.assertIn('raw_qs_item', recorded[0].query)
+
+    def test_orm_query_not_double_recorded_with_execute_wrapper(self):
+        Blind.objects.create(name='orm_only')
+        factory = RequestFactory()
+        request = factory.get('/orm-only/')
+
+        def view(_req):
+            _ = list(Blind.objects.filter(name='orm_only'))
+            return HttpResponse('ok')
+
+        middleware = SilkyMiddleware(view)
+        middleware(request)
+
+        recorded = list(SQLQuery.objects.filter(request__path='/orm-only/'))
+        self.assertEqual(len(recorded), 1)
+
+    def test_executemany_recorded_without_explain(self):
+        factory = RequestFactory()
+        request = factory.get('/executemany/')
+
+        def view(_req):
+            with connection.cursor() as cursor:
+                cursor.executemany(
+                    'INSERT INTO example_app_blind (photo, name, child_safe) VALUES (%s, %s, %s)',
+                    [('', 'batch_1', False), ('', 'batch_2', True)],
+                )
+            return HttpResponse('ok')
+
+        middleware = SilkyMiddleware(view)
+        middleware(request)
+
+        recorded = list(SQLQuery.objects.filter(request__path='/executemany/'))
+        self.assertEqual(len(recorded), 1)
+        self.assertIn('INSERT INTO example_app_blind', recorded[0].query)
+        self.assertIsNone(recorded[0].analysis)
+
+    def test_failed_manual_query_recorded_without_explain(self):
+        DataCollector().configure(request=Request.objects.create(path='/failed-manual/'))
+        mock_execute = Mock(side_effect=IntegrityError('constraint failed'))
+        with connection.execute_wrapper(execute_wrapper):
+            with self.assertRaises(IntegrityError):
+                execute_wrapper(
+                    mock_execute,
+                    'INSERT INTO example_app_blind (id, photo, name, child_safe) VALUES (%s, %s, %s, %s)',
+                    (1, '', 'x', False),
+                    False,
+                    {'connection': connection},
+                )
+        self.assertEqual(len(DataCollector().queries), 1)
+        query = list(DataCollector().queries.values())[0]
+        self.assertIsNone(query.get('analysis'))
+
+    def test_non_dml_manual_query_skips_explain(self):
+        DataCollector().configure(request=Request.objects.create(path='/pragma-manual/'))
+        mock_execute = Mock(return_value=None)
+        execute_wrapper(
+            mock_execute,
+            'SAVEPOINT sp1',
+            (),
+            False,
+            {'connection': connection},
+        )
+        self.assertEqual(len(DataCollector().queries), 1)
+        query = list(DataCollector().queries.values())[0]
+        self.assertIsNone(query.get('analysis'))
+
+    def test_non_select_manual_queries_skip_explain(self):
+        factory = RequestFactory()
+        request = factory.get('/dml-manual/')
+
+        def view(_req):
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    'INSERT INTO example_app_blind (photo, name, child_safe) VALUES (%s, %s, %s)',
+                    ['', 'manual_insert', False],
+                )
+                cursor.execute(
+                    'UPDATE example_app_blind SET name = %s WHERE name = %s',
+                    ['manual_updated', 'manual_insert'],
+                )
+                cursor.execute(
+                    'DELETE FROM example_app_blind WHERE name = %s',
+                    ['manual_updated'],
+                )
+            return HttpResponse('ok')
+
+        middleware = SilkyMiddleware(view)
+        response = middleware(request)
+        self.assertEqual(response.status_code, 200)
+
+        recorded = list(SQLQuery.objects.filter(request__path='/dml-manual/'))
+        self.assertEqual(len(recorded), 3)
+        for q in recorded:
+            self.assertIsNone(q.analysis)
+
+    def test_with_cte_manual_query_skips_explain(self):
+        DataCollector().configure(request=Request.objects.create(path='/with-manual/'))
+        mock_execute = Mock(return_value=None)
+        execute_wrapper(
+            mock_execute,
+            'WITH cte AS (SELECT 1) SELECT * FROM cte',
+            (),
+            False,
+            {'connection': connection},
+        )
+        self.assertEqual(len(DataCollector().queries), 1)
         query = list(DataCollector().queries.values())[0]
         self.assertIsNone(query.get('analysis'))

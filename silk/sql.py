@@ -1,4 +1,6 @@
+from contextlib import contextmanager
 import logging
+import threading
 import traceback
 
 from django.core.exceptions import EmptyResultSet
@@ -9,6 +11,45 @@ from silk.collector import DataCollector
 from silk.config import SilkyConfig
 
 Logger = logging.getLogger('silk.sql')
+
+_sql_state = threading.local()
+_EXPLAINABLE_PREFIXES = ('SELECT',)
+
+
+@contextmanager
+def _skip_execute_wrapper():
+    _sql_state.depth = getattr(_sql_state, 'depth', 0) + 1
+    try:
+        yield
+    finally:
+        _sql_state.depth -= 1
+
+
+def _format_sql_query(sql, params, many):
+    try:
+        sql_text = force_str(sql)
+    except UnicodeDecodeError:
+        return None
+    if many or not params:
+        return sql_text
+    try:
+        if isinstance(params, dict):
+            formatted_params = {k: force_str(v) for k, v in params.items()}
+            return sql_text % formatted_params
+        formatted_params = tuple(force_str(param) for param in params)
+        return sql_text % formatted_params
+    except UnicodeDecodeError:
+        return None
+    except (TypeError, ValueError, KeyError):
+        return sql_text
+
+
+def _can_explain_raw_query(sql_query):
+    stripped = sql_query.lstrip()
+    if not stripped:
+        return False
+    first_word = stripped.split(None, 1)[0].upper()
+    return first_word in _EXPLAINABLE_PREFIXES
 
 
 def _should_wrap(sql_query):
@@ -60,11 +101,42 @@ def _explain_query(connection, q, params):
             prefixed_query = q
         else:
             prefixed_query = f"{prefix} {q}"
-        with connection.cursor() as cur:
+        with _skip_execute_wrapper(), connection.cursor() as cur:
             cur.execute(prefixed_query, params)
             result = _unpack_explanation(cur.fetchall())
             return '\n'.join(result)
     return None
+
+
+def execute_wrapper(execute, sql, params, many, context):
+    """Django execute_wrapper callback for recording manual/raw SQL queries."""
+    if getattr(_sql_state, 'depth', 0) > 0:
+        return execute(sql, params, many, context)
+
+    sql_query = _format_sql_query(sql, params, many)
+    if sql_query is None or not _should_wrap(sql_query):
+        return execute(sql, params, many, context)
+
+    tb = ''.join(reversed(traceback.format_stack()))
+    query_dict = {
+        'query': sql_query,
+        'start_time': timezone.now(),
+        'traceback': tb,
+    }
+    query_succeeded = False
+    try:
+        result = execute(sql, params, many, context)
+        query_succeeded = True
+        return result
+    finally:
+        query_dict['end_time'] = timezone.now()
+        request = DataCollector().request
+        if request:
+            query_dict['request'] = request
+        connection = context.get('connection') if isinstance(context, dict) else None
+        if query_succeeded and not many and connection is not None and _can_explain_raw_query(sql_query):
+            query_dict['analysis'] = _explain_query(connection, sql, params)
+        DataCollector().register_query(query_dict)
 
 
 def execute_sql(self, *args, **kwargs):
@@ -89,7 +161,8 @@ def execute_sql(self, *args, **kwargs):
         # Sometimes `force_str` can still raise a UnicodeDecodeError
         # Reference: https://github.com/django-commons/django-silk/issues?q=encoding
         # This could log a warning but given this is run in the hot path, logging could be too expensive.
-        return self._execute_sql(*args, **kwargs)
+        with _skip_execute_wrapper():
+            return self._execute_sql(*args, **kwargs)
     if _should_wrap(sql_query):
         tb = ''.join(reversed(traceback.format_stack()))
         query_dict = {
@@ -99,7 +172,8 @@ def execute_sql(self, *args, **kwargs):
         }
         query_succeeded = False
         try:
-            result = self._execute_sql(*args, **kwargs)
+            with _skip_execute_wrapper():
+                result = self._execute_sql(*args, **kwargs)
             query_succeeded = True
             return result
         finally:
@@ -116,4 +190,5 @@ def execute_sql(self, *args, **kwargs):
                 DataCollector().register_query(query_dict)
             else:
                 DataCollector().register_silk_query(query_dict)
-    return self._execute_sql(*args, **kwargs)
+    with _skip_execute_wrapper():
+        return self._execute_sql(*args, **kwargs)
