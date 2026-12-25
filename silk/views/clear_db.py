@@ -1,5 +1,4 @@
 import os
-import shutil
 
 from django.db import transaction
 from django.shortcuts import render
@@ -34,11 +33,10 @@ class ClearDBView(View):
 
             if SilkyConfig().SILKY_DELETE_PROFILES:
                 dir = SilkyConfig().SILKY_PYTHON_PROFILER_RESULT_PATH
-                for files in os.listdir(dir):
-                    path = os.path.join(dir, files)
-                    try:
-                        shutil.rmtree(path)
-                    except OSError:
+                # The directory defaults to MEDIA_ROOT, so it can hold files that aren't Silk's.
+                for file_name in os.listdir(dir):
+                    path = os.path.join(dir, file_name)
+                    if file_name.endswith('.prof') and os.path.isfile(path):
                         os.remove(path)
                 context['msg'] += '\nDeleted all profiles from the directory.'
 
