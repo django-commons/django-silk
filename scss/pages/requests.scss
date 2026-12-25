@@ -17,3 +17,10 @@
 .filter-section {
   line-height: 2.3;
 }
+
+.path-div {
+  max-width: 40ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

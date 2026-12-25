@@ -3,6 +3,7 @@ import unittest
 from unittest.mock import Mock
 
 from django.test import TestCase
+from django.utils.html import escape
 
 from silk.middleware import silky_reverse
 from silk.views.requests import RequestsView
@@ -72,6 +73,17 @@ class TestContext(TestCase):
         }, context))
         self.assertQuerySetEqual(context['options_paths'], RequestsView()._get_paths())
         self.assertIn('results', context)
+
+    def test_request_summary_keeps_full_paths(self):
+        path = '/' + 'a' * 50 + '/"quotes"&more'
+        RequestMinFactory(path=path)
+        RequestMinFactory(path='/short/')
+
+        for style in ('card', 'row'):
+            with self.subTest(style=style):
+                response = self.client.get(silky_reverse('requests'), {'view_style': style})
+                self.assertContains(response, f'title="{escape(path)}">{escape(path)}</div>')
+                self.assertContains(response, '>/short/</div>')
 
     def test_post(self):
         response = self.client.post(silky_reverse('requests'), {
