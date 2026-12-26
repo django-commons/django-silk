@@ -41,6 +41,17 @@ class TestViewClearDBAndDeleteProfiles(TestCase):
         self.assertTrue(response.status_code == 200)
         self.assertEqual(models.Request.objects.count(), 0)
 
+
+class TestViewClearDBKeepsOtherFiles(TestCase):
+    # Separate class because TRUNCATE commits implicitly on MySQL. That drops the savepoint
+    # TestCase uses to isolate tests, so a second test in the same class would fail.
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        SilkyConfig().SILKY_AUTHENTICATION = False
+        SilkyConfig().SILKY_AUTHORISATION = False
+        SilkyConfig().SILKY_DELETE_PROFILES = True
+
     def test_delete_profiles_keeps_other_files(self):
         with tempfile.TemporaryDirectory() as media_root:
             profile = Path(media_root, "a7bd4e0c-6f4c-4e59-b0f5-0f2ad9d9a0ee.prof")
