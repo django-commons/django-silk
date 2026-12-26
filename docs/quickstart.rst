@@ -41,13 +41,61 @@ Add the following to your ``urls.py``:
 
 	urlpatterns += [path('silk', include('silk.urls', namespace='silk'))]
 
-Run ``migrate`` to create Silk's database tables:
+If you plan to use a separate database, `configure a router
+<Storing Silk data in a separate database_>`_ before migrating.
+For the default database, create Silk's tables with:
 
 .. code-block:: bash
 
     python manage.py migrate
 
 And voila! Silk will begin intercepting requests and queries which you can inspect by visiting ``/silk/``
+
+Storing Silk data in a separate database
+----------------------------------------
+
+To keep profiling data separate from your application data, configure a
+Django database router **before running migrations**. For example, add a
+second database to the existing ``DATABASES`` setting in ``settings.py``:
+
+.. code-block:: python
+
+    DATABASES["silk"] = {
+        "ENGINE": "django.db.backends.sqlite3",
+        "NAME": BASE_DIR / "silk.sqlite3",
+    }
+    DATABASE_ROUTERS = ["myproject.routers.SilkRouter"]
+
+Create ``myproject/routers.py``, replacing ``myproject`` with your project
+package name. If you already use routers, put ``SilkRouter`` before any
+router that handles all apps.
+
+.. code-block:: python
+
+    class SilkRouter:
+        def db_for_read(self, model, **hints):
+            if model._meta.app_label == "silk":
+                return "silk"
+            return None
+
+        db_for_write = db_for_read
+
+        def allow_migrate(self, db, app_label, **hints):
+            if app_label == "silk":
+                return db == "silk"
+            if db == "silk":
+                return False
+            return None
+
+Run migrations for each database:
+
+.. code-block:: bash
+
+    python manage.py migrate
+    python manage.py migrate silk --database=silk
+
+The router keeps Silk's tables on the ``silk`` database and leaves other
+apps on their usual databases. It does not move existing profiling data.
 
 Python Snippet Formatting
 -------------------------
