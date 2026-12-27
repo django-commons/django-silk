@@ -47,21 +47,14 @@ def hash(h, key):
     return h[key]
 
 
-def _process_microseconds(dt_strftime):
-    splt = dt_strftime.split('.')
-    micro = splt[-1]
-    time = '.'.join(splt[0:-1])
-    micro = '%.3f' % float('0.' + micro)
-    return time + micro[1:]
-
-
 def _silk_date_time(dt):
     today = timezone.now().date()
     if dt.date() == today:
-        dt_strftime = dt.strftime('%H:%M:%S.%f')
-        return _process_microseconds(dt_strftime)
+        fmt = '%H:%M:%S'
     else:
-        return _process_microseconds(dt.strftime('%Y.%m.%d %H:%M.%f'))
+        fmt = '%Y.%m.%d %H:%M:%S'
+    # Truncate to milliseconds: rounding up would need a carry into the seconds.
+    return '%s.%03d' % (dt.strftime(fmt), dt.microsecond // 1000)
 
 
 @register.filter(expects_localtime=True)

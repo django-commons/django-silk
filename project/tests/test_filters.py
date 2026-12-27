@@ -173,7 +173,7 @@ class TestRequestAfterDateFilter(TestCase):
 
     def test_str_other_day(self):
         f = AfterDateFilter('2020/01/02 13:45')
-        self.assertEqual(str(f), '>2020.01.02 13:45.000')
+        self.assertEqual(str(f), '>2020.01.02 13:45:00.000')
 
 
 class TestRequestBeforeDateFilter(TestCase):
@@ -210,7 +210,7 @@ class TestRequestBeforeDateFilter(TestCase):
 
     def test_str_other_day(self):
         f = BeforeDateFilter('2020/01/02 13:45')
-        self.assertEqual(str(f), '<2020.01.02 13:45.000')
+        self.assertEqual(str(f), '<2020.01.02 13:45:00.000')
 
 
 class TestDateFilterTimezone(TestCase):
