@@ -92,6 +92,15 @@ class TestCallRequest(BaseTestCase):
         self.mock_sql._execute_sql.assert_called_once_with(*self.args, **self.kwargs)
         self.assertEqual(0, len(DataCollector().queries))
 
+    def test_query_param_encode_error(self):
+        class UnencodableParam:
+            def __str__(self):
+                raise UnicodeEncodeError('latin-1', 'äöü', 0, 1, 'ordinal not in range(256)')
+
+        self.call_execute_sql(Request(), (UnencodableParam(),))
+        self.mock_sql._execute_sql.assert_called_once_with(*self.args, **self.kwargs)
+        self.assertEqual(0, len(DataCollector().queries))
+
 
 class TestCallSilky(BaseTestCase):
     def test_no_effect(self):
