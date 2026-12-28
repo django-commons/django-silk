@@ -97,6 +97,17 @@ def _should_record_response(response):
     return response.status_code in status_codes
 
 
+def _view_name(request, default):
+    try:
+        name = config.SILKY_VIEW_NAME_FUNC(request)
+        # Reject names the database cannot store before saving the response.
+        if isinstance(name, str) and b'\x00' not in name.encode('utf-8'):
+            return name.strip() or default
+    except Exception:
+        Logger.warning('SILKY_VIEW_NAME_FUNC failed, keeping the resolved view name')
+    return default
+
+
 class TestMiddleware:
     def process_response(self, request, response):
         return response
@@ -115,6 +126,8 @@ class SilkyMiddleware:
                   "Authentication or Message Django's middlewares")
             )
         _validate_intercept_status_codes(config.SILKY_INTERCEPT_STATUS_CODES)
+        if config.SILKY_VIEW_NAME_FUNC is not None and not callable(config.SILKY_VIEW_NAME_FUNC):
+            raise SilkNotConfigured(_("SILKY_VIEW_NAME_FUNC must be a callable"))
 
         self.get_response = get_response
 
@@ -196,6 +209,8 @@ class SilkyMiddleware:
                 elif silk_request:
                     ResponseModelFactory(response).construct_response_model()
                     silk_request.end_time = timezone.now()
+                    if config.SILKY_VIEW_NAME_FUNC is not None:
+                        silk_request.view_name = _view_name(request, silk_request.view_name)
                     collector.finalise()
                 else:
                     Logger.error(

@@ -507,6 +507,31 @@ Because the status code is only known once the response is ready, Silk still rec
 then discards it if its response status code is not in `SILKY_INTERCEPT_STATUS_CODES`.
 The default is `None`, which records every request.
 
+### Naming requests that share a URL
+
+Use `SILKY_VIEW_NAME_FUNC` to group requests by operation. For example, a GraphQL
+view can set `request.operation_name` after selecting the operation to execute.
+
+```python
+def silk_view_name(request):
+    operation = getattr(request, 'operation_name', None)
+    if request.path_info == '/graphql/' and operation in {'ListBooks', 'ListAuthors'}:
+        return f'graphql:{operation}'
+
+
+SILKY_VIEW_NAME_FUNC = silk_view_name
+```
+
+Silk calls the function with the Django request after the view runs, for responses
+it keeps. A nonempty string replaces the recorded view name for the **View**
+filter and summary rankings. Return `None` to keep the resolved view name.
+With this setting enabled, cards and rows show the recorded name alongside
+the original path. Generated curl commands and Django tests still use the path.
+
+Use a small set of names safe to store and display. The example accepts only
+known operations, so variables and user-supplied identifiers stay out of names.
+
+
 ### Ignoring specific paths
 
 To stop silk recording particular paths entirely, list them in `SILKY_IGNORE_PATHS`:

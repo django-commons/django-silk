@@ -1,5 +1,10 @@
 {% load silk_filters %}
-    <div class="col timestamp-div">{{ silk_request.start_time | silk_date_time }}</div>
+    <div class="col timestamp-div">
+        {% if show_view_name and silk_request.view_name %}
+            <strong class="request-view-name">{{ silk_request.view_name }}</strong>
+        {% endif %}
+        {{ silk_request.start_time | silk_date_time }}
+    </div>
     <div class="col method-div">{% if silk_request.response.status_code %}{{ silk_request.response.status_code }} {% endif %}{{ silk_request.method }}</div>
     <div class="col path-div">{{ silk_request.path }}</div>
     <div class="col time-taken-div spacing">
