@@ -1,6 +1,10 @@
 # Change Log
 ## Unreleased
 
+**Features/Enhancements:**
+
+ - Support wildcards in `SILKY_DYNAMIC_PROFILING` function names, e.g. `*` or `MyClass.*` (#457)
+
 **Maintenance and Cleanup:**
 
  - Switched to trusted publisher release process with Django Commons
