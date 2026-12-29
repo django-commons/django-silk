@@ -61,10 +61,15 @@ def _explain_query(connection, q, params):
             prefixed_query = q
         else:
             prefixed_query = f"{prefix} {q}"
-        with connection.cursor() as cur:
-            cur.execute(prefixed_query, params)
-            result = _unpack_explanation(cur.fetchall())
-            return '\n'.join(result)
+        try:
+            with connection.cursor() as cur:
+                cur.execute(prefixed_query, params)
+                result = _unpack_explanation(cur.fetchall())
+                return '\n'.join(result)
+        except UnicodeError:
+            # The explanation can hold bytes that the database driver cannot decode,
+            # even though the query itself succeeded (#570)
+            return None
     return None
 
 

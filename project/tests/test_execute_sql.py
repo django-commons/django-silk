@@ -187,6 +187,20 @@ class TestCollectorInteraction(BaseTestCase):
                 execute_sql(sql)
                 mock_cursor.execute.assert_called_once_with(explained_query, params)
 
+    def test_explain_decode_error(self):
+        """An explanation that cannot be decoded must not break the query (#570)"""
+        DataCollector().configure(request=Request.objects.create(path='/path/to/somewhere'))
+        sql, _ = mock_sql(_simple_mock_query_params)
+        mock_connection_cursor = sql.connection.cursor.return_value
+        mock_connection_cursor.__exit__.return_value = False
+        # Like mysqlclient, which decodes the rows in execute()
+        mock_connection_cursor.__enter__.return_value.execute.side_effect = UnicodeDecodeError(
+            'utf-8', b'\xb4', 0, 1, 'invalid start byte'
+        )
+        self.assertIs(execute_sql(sql), sql._execute_sql.return_value)
+        sql._execute_sql.assert_called_once_with()
+        self.assertIsNone(self._query()['analysis'])
+
 
 class TestExplainQueriesDisabled(BaseTestCase):
     def setUp(self):
