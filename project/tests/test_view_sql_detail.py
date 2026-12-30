@@ -58,6 +58,30 @@ class TestViewSQLDetail(TestCase):
         })
         self.assertTrue(response.status_code == 403)
 
+    def test_traceback_is_escaped(self):
+        request = MockSuite().mock_request()
+        query = MockSuite().mock_sql_queries(request=request, n=1)[0]
+        query.traceback = 'File "/<i>a</i>.py", line 1, in <module>\n  source\nFile "<string>", line 2, in <lambda>'
+        query.save()
+        response = self.client.get(silky_reverse('request_sql_detail', kwargs={'sql_id': query.id, 'request_id': request.id}))
+        path = '/&lt;i&gt;a&lt;/i&gt;.py'
+        self.assertContains(
+            response,
+            f'File &quot;<a name="c1" href="?pos=1&amp;file_path=/%3Ci%3Ea%3C/i%3E.py&amp;line_num=1#c1">{path}</a>&quot;, line 1, in &lt;module&gt;',
+        )
+        self.assertContains(response, 'File &quot;&lt;string&gt;&quot;, line 2, in &lt;lambda&gt;')
+
+    def test_special_characters_in_path(self):
+        request = MockSuite().mock_request()
+        query = MockSuite().mock_sql_queries(request=request, n=1)[0]
+        query.traceback = 'File "/a&b/c#d+e.py", line 1, in f'
+        query.save()
+        url = silky_reverse('request_sql_detail', kwargs={'sql_id': query.id, 'request_id': request.id})
+        with patch.dict(os.environ, {'VIRTUAL_ENV': '/a&b'}):
+            response = self.client.get(url)
+        self.assertContains(response, 'file_path=/a%26b/c%23d%2Be.py&amp;line_num=1#c1')
+        self.assertContains(response, ' is-third-party')
+
     def test_virtualenv_not_available_no_highlight(self):
         """if we don't have a virtualenv, there should be no code hightlighted"""
         request = MockSuite().mock_request()

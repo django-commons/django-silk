@@ -1,10 +1,11 @@
 import os
 import re
+from urllib.parse import quote
 
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import render
 from django.utils.decorators import method_decorator
-from django.utils.safestring import mark_safe
+from django.utils.html import escape, format_html
 from django.views.generic import View
 
 from silk.auth import login_possibly_required, permissions_possibly_required
@@ -14,27 +15,26 @@ from silk.views.code import _code
 
 class SQLDetailView(View):
     def _urlify(self, str):
+        """Return the lines of a traceback as HTML with links to the source files, and the paths of those files"""
+        lines = []
         files = []
         r = re.compile(r'"(?P<src>.*\.py)", line (?P<num>[0-9]+).*')
-        m = r.search(str)
-        n = 1
-        while m:
-            group = m.groupdict()
-            src = group['src']
-            files.append(src)
-            num = group['num']
-            start = m.start('src')
-            end = m.end('src')
-            rep = '<a name={name} href="?pos={pos}&file_path={src}&line_num={num}#{name}">{src}</a>'.format(
-                pos=n,
-                src=src,
-                num=num,
-                name='c%d' % n,
-            )
-            str = str[:start] + rep + str[end:]
-            m = r.search(str)
-            n += 1
-        return str, files
+        for line in str.split('\n'):
+            m = r.search(line)
+            if m:
+                files.append(m['src'])
+                lines.append(format_html(
+                    '{before}<a name="c{pos}" href="?pos={pos}&amp;file_path={quoted_src}&amp;line_num={num}#c{pos}">{src}</a>{after}',
+                    before=line[:m.start('src')],
+                    pos=len(files),
+                    quoted_src=quote(m['src']),
+                    src=m['src'],
+                    num=m['num'],
+                    after=line[m.end('src'):],
+                ))
+            else:
+                lines.append(escape(line))
+        return lines, files
 
     @method_decorator(login_possibly_required)
     @method_decorator(permissions_possibly_required)
@@ -48,10 +48,9 @@ class SQLDetailView(View):
         line_num = int(request.GET.get('line_num', 0))
         tb = sql_query.traceback_ln_only
         analysis = sql_query.analysis
-        str, files = self._urlify(tb)
+        tb, files = self._urlify(tb)
         if file_path and file_path not in files:
             raise PermissionDenied
-        tb = [mark_safe(x) for x in str.split('\n')]
         context = {
             'sql_query': sql_query,
             'traceback': tb,
@@ -59,7 +58,7 @@ class SQLDetailView(View):
             'line_num': line_num,
             'file_path': file_path,
             'analysis': analysis,
-            'virtualenv_path': os.environ.get('VIRTUAL_ENV') or '',
+            'virtualenv_path': escape(os.environ.get('VIRTUAL_ENV') or ''),
         }
         if request_id:
             context['silk_request'] = Request.objects.get(pk=request_id)
