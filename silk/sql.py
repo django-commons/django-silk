@@ -85,8 +85,10 @@ def execute_sql(self, *args, **kwargs):
             return
     try:
         sql_query = q % tuple(force_str(param) for param in params)
-    except UnicodeDecodeError:
-        # Sometimes `force_str` can still raise a UnicodeDecodeError
+    except UnicodeError:
+        # Sometimes `force_str` can still raise a UnicodeError, either a
+        # UnicodeDecodeError or a UnicodeEncodeError (e.g. a psycopg2 JSON adapter
+        # whose __str__ cannot encode non-latin characters).
         # Reference: https://github.com/django-commons/django-silk/issues?q=encoding
         # This could log a warning but given this is run in the hot path, logging could be too expensive.
         return self._execute_sql(*args, **kwargs)

@@ -140,7 +140,7 @@ def _new_func_from_source(source, func):
     # This functionality should be considered experimental as no idea what other consequences there
     # could be.
     #
-    # relevant: http://stackoverflow.com/questions/2749655/why-are-closures-broken-within-exec
+    # relevant: https://stackoverflow.com/questions/2749655/why-are-closures-broken-within-exec
     globals = func.__globals__
     locals = calling_frame.f_locals
     combined = globals.copy()

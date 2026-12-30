@@ -18,10 +18,6 @@ Silk is a live profiling and inspection tool for the Django framework. Silk inte
 
 .. image:: /images/1.png
 
-A **live demo** is available `here`_.
-
-.. _here: http://mtford.co.uk/silk/
-
 Features
 --------
 
