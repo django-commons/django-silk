@@ -2,10 +2,18 @@ import base64
 import datetime
 import gzip
 import json
+import threading
 import uuid
+from unittest.mock import patch
 
 from django.core.management import call_command
-from django.test import TestCase, override_settings
+from django.db import connection, transaction
+from django.test import (
+    TestCase,
+    TransactionTestCase,
+    override_settings,
+    skipUnlessDBFeature,
+)
 from freezegun import freeze_time
 
 from silk import models
@@ -139,6 +147,17 @@ class RequestTest(TestCase):
         models.Request.garbage_collect(force=True)
         self.assertFalse(models.Request.objects.filter(id=self.obj.id).exists())
 
+    @skipUnlessDBFeature('has_select_for_update_skip_locked')
+    def test_garbage_collect_in_batches(self):
+
+        responses = [ResponseFactory.create(request=RequestMinFactory.create()) for _ in range(5)]
+        SilkyConfig().SILKY_MAX_RECORDED_REQUESTS_CHECK_PERCENT = 0
+        SilkyConfig().SILKY_MAX_RECORDED_REQUESTS = 1
+        with patch.object(models, 'DELETE_BATCH_SIZE', 2):
+            models.Request.garbage_collect(force=True)
+        self.assertEqual(models.Request.objects.get().pk, str(responses[-1].request.pk))
+        self.assertEqual(models.Response.objects.get().pk, str(responses[-1].pk))
+
     def test_greedy_garbage_collect(self):
 
         for x in range(3):
@@ -195,6 +214,63 @@ class RequestTest(TestCase):
     def test_prof_file_default_storage(self):
         obj = models.Request(path='/some/path/', method='get')
         self.assertEqual(obj.prof_file.storage.__class__, ProfilerResultStorage)
+
+
+class RequestGarbageCollectConcurrencyTest(TransactionTestCase):
+
+    def setUp(self):
+        for name, value in (
+            ('SILKY_MAX_RECORDED_REQUESTS', 1),
+            ('SILKY_MAX_RECORDED_REQUESTS_CHECK_PERCENT', 0),
+        ):
+            self.addCleanup(setattr, SilkyConfig(), name, getattr(SilkyConfig(), name))
+            setattr(SilkyConfig(), name, value)
+
+    def _garbage_collect_while_locked(self, locked):
+        """Run garbage collection on another connection while this one locks a request"""
+        errors = []
+
+        def garbage_collect():
+            try:
+                models.Request.garbage_collect(force=True)
+            except Exception as e:
+                errors.append(e)
+            finally:
+                connection.close()
+
+        thread = threading.Thread(target=garbage_collect, daemon=True)
+        with transaction.atomic():
+            models.Request.objects.select_for_update().get(pk=locked.pk)
+            thread.start()
+            thread.join(timeout=10)
+            waited = thread.is_alive()
+        thread.join(timeout=10)
+        self.assertEqual(errors, [])
+        self.assertFalse(waited, 'garbage collection waited for the locked request')
+
+    @skipUnlessDBFeature('has_select_for_update_skip_locked')
+    def test_skips_requests_locked_by_another_transaction(self):
+        locked, unlocked, newest = (
+            ResponseFactory.create(request=RequestMinFactory.create()).request for _ in range(3)
+        )
+
+        self._garbage_collect_while_locked(locked)
+        self.assertCountEqual(
+            models.Request.objects.values_list('pk', flat=True), [str(locked.pk), str(newest.pk)]
+        )
+
+        # The next collection removes the request that was skipped
+        models.Request.garbage_collect(force=True)
+        self.assertEqual(models.Request.objects.get().pk, str(newest.pk))
+        self.assertEqual(models.Response.objects.get().request_id, str(newest.pk))
+
+    @skipUnlessDBFeature('has_select_for_update_skip_locked')
+    def test_skips_locked_requests_when_no_requests_are_kept(self):
+        SilkyConfig().SILKY_MAX_RECORDED_REQUESTS = 0
+        locked, _ = RequestMinFactory.create_batch(2)
+
+        self._garbage_collect_while_locked(locked)
+        self.assertEqual(models.Request.objects.get().pk, str(locked.pk))
 
 
 class ResponseTest(TestCase):

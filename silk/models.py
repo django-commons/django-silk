@@ -8,7 +8,7 @@ from uuid import uuid4
 import sqlparse
 from django.core.files.storage import storages
 from django.core.files.storage.handler import InvalidStorageError
-from django.db import models, router, transaction
+from django.db import connections, models, router, transaction
 from django.db.models import (
     BooleanField,
     CharField,
@@ -40,6 +40,9 @@ def get_silk_storage():
 
 # Kept for historical migrations that reference silk.models.silk_storage.
 silk_storage = get_silk_storage()
+
+# Number of requests that garbage collection deletes per query
+DELETE_BATCH_SIZE = 500
 
 
 # Seperated out so can use in tests w/o models
@@ -150,8 +153,8 @@ class Request(models.Model):
     @classmethod
     def garbage_collect(cls, force=False):
         """ Remove Request/Responses when we are at the SILKY_MAX_RECORDED_REQUESTS limit
-        Note that multiple in-flight requests may call this at once causing a
-        double collection """
+        Multiple in-flight requests may call this at once. Where the database
+        supports it, each call skips the rows that another transaction has locked """
         check_percent = SilkyConfig().SILKY_MAX_RECORDED_REQUESTS_CHECK_PERCENT
         check_percent /= 100.0
         if check_percent < random.random() and not force:
@@ -165,7 +168,7 @@ class Request(models.Model):
 
         # Make sure we can delete everything if needed by settings
         if target_count <= 0:
-            cls.objects.all().delete()
+            cls._delete_unlocked(cls.objects.all())
             return
 
         try:
@@ -178,7 +181,25 @@ class Request(models.Model):
         except IndexError:
             return
 
-        cls.objects.filter(start_time__lte=time_cutoff).delete()
+        cls._delete_unlocked(cls.objects.filter(start_time__lte=time_cutoff))
+
+    @classmethod
+    def _delete_unlocked(cls, requests):
+        """ Delete the requests that no other transaction has locked, so that concurrent
+        calls do not deadlock on the same requests and their related rows """
+        using = router.db_for_write(cls)
+        if not connections[using].features.has_select_for_update_skip_locked:
+            requests.using(using).delete()
+            return
+        with transaction.atomic(using=using):
+            ids = list(
+                requests.using(using)
+                .select_for_update(skip_locked=True)
+                .values_list('pk', flat=True)
+            )
+            # Databases limit the number of parameters in a query
+            for i in range(0, len(ids), DELETE_BATCH_SIZE):
+                cls.objects.using(using).filter(pk__in=ids[i:i + DELETE_BATCH_SIZE]).delete()
 
     def save(self, *args, **kwargs):
         # sometimes django requests return the body as 'None'
