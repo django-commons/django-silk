@@ -18,7 +18,7 @@ class TestCodeGenCurl(TestCase):
         self.assertEqual(result_words, [
             'curl', '-X', 'POST',
             '-H', 'content-type: application/json',
-            '-d', '{"gamma": "delta"}',
+            '--data-raw', '{"gamma": "delta"}',
             'https://example.org/alpha/beta'
         ])
 
@@ -35,7 +35,7 @@ class TestCodeGenCurl(TestCase):
         self.assertEqual(result_words, [
             'curl', '-X', 'POST',
             '-H', 'content-type: application/json',
-            '-d', '[{"gamma": "delta", "epsilon": true}]',
+            '--data-raw', '[{"gamma": "delta", "epsilon": true}]',
             'https://example.org/alpha/beta'
         ])
 
@@ -89,7 +89,7 @@ class TestCodeGenCurl(TestCase):
                 self.assertEqual(shlex.split(result), [
                     'curl', '-X', 'POST',
                     '-H', f'content-type: {content_type}',
-                    '-d', expected,
+                    '--data-raw', expected,
                     'https://example.org/alpha/beta',
                 ])
 
@@ -106,3 +106,44 @@ class TestCodeGenCurl(TestCase):
             '-H', 'content-type: application/json',
             'https://example.org/alpha/beta',
         ])
+
+    def test_newlines_in_body(self):
+        for body in ["line1\nline2\n", "line1\r\nline2"]:
+            with self.subTest(body=body):
+                result = curl_cmd(
+                    url="https://example.org/alpha/beta",
+                    method="POST",
+                    body=body,
+                    content_type="text/plain",
+                )
+
+                self.assertEqual(shlex.split(result), [
+                    'curl', '-X', 'POST',
+                    '-H', 'content-type: text/plain',
+                    '--data-raw', body,
+                    'https://example.org/alpha/beta',
+                ])
+
+    def test_body_is_not_read_from_file(self):
+        """
+        curl's -d and -F read a local file when the value starts with "@"
+        (or "<" for -F), however it is quoted in the shell.
+        """
+        for content_type, body, expected in [
+            ("text/plain", "@/some/path", ['--data-raw', '@/some/path']),
+            ("application/json", "@/some/path", ['--data-raw', '@/some/path']),
+            ("application/x-www-form-urlencoded", "@/some/path", ['--data-raw', '@/some/path']),
+            ("application/x-www-form-urlencoded", {"a": "@/some/path"}, ['--form-string', 'a=@/some/path']),
+            ("application/x-www-form-urlencoded", {"a": "</some/path"}, ['--form-string', 'a=</some/path']),
+        ]:
+            with self.subTest(content_type=content_type, body=body):
+                result = curl_cmd(
+                    url="https://example.org/alpha/beta",
+                    method="POST",
+                    body=body,
+                    content_type=content_type,
+                )
+
+                result_words = shlex.split(result)
+
+                self.assertEqual(result_words[-3:-1], expected)

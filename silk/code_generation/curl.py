@@ -14,6 +14,8 @@ curl {% if method %}-X {{ method }}{% endif %}
 
 
 def _curl_process_params(body, content_type, query_params):
+    # The body comes from whoever sent the request. -d and -F would read a local
+    # file for a value starting with "@"; --data-raw and --form-string don't.
     extra = None
     if query_params:
         try:
@@ -26,8 +28,8 @@ def _curl_process_params(body, content_type, query_params):
     if 'json' in content_type or 'javascript' in content_type:
         if isinstance(body, (dict, list)):
             body = json.dumps(body)
-        modifier = '-d'
-    # See http://curl.haxx.se/docs/manpage.html#-F
+        modifier = '--data-raw'
+    # See https://curl.se/docs/manpage.html#--form-string
     # for multipart vs x-www-form-urlencoded
     # x-www-form-urlencoded is same way as browser,
     # multipart is RFC 2388 which allows file uploads.
@@ -35,13 +37,13 @@ def _curl_process_params(body, content_type, query_params):
         try:
             body = ' '.join([f'{k}={v}' for k, v in body.items()])
         except AttributeError:
-            modifier = '-d'
+            modifier = '--data-raw'
         else:
             content_type = None
-            modifier = '-F'
+            modifier = '--form-string'
     elif body:
         body = str(body)
-        modifier = '-d'
+        modifier = '--data-raw'
     else:
         modifier = None
         content_type = None
@@ -57,8 +59,9 @@ def curl_cmd(url, method=None, query_params=None, body=None, content_type=None):
         content_type,
         query_params,
     )
-    t = Template(curl_template)
-    # Quote everything taken from the request, so that the shell passes it to curl unchanged.
+    # Join the template's lines before rendering, so that newlines in the body are kept.
+    t = Template(curl_template.replace('\n', ' '))
+    # Quote everything taken from the request, so that the shell doesn't interpret it.
     context = {
         'url': shlex.quote(url + (query_params or '')),
         'method': shlex.quote(method) if method else None,
@@ -67,4 +70,4 @@ def curl_cmd(url, method=None, query_params=None, body=None, content_type=None):
         'content_type': shlex.quote(f'content-type: {content_type}') if content_type else None,
         'extra': extra,
     }
-    return t.render(Context(context, autoescape=False)).replace('\n', ' ')
+    return t.render(Context(context, autoescape=False))
