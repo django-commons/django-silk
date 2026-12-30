@@ -41,6 +41,12 @@ Add the following to your ``urls.py``:
 
 	urlpatterns += [path('silk', include('silk.urls', namespace='silk'))]
 
+.. warning::
+
+    By default anybody can access the user interface. Before deploying Silk anywhere that other people can reach, turn on
+    authentication and authorisation as described in :doc:`configuration`. ``python manage.py check --deploy`` warns if
+    both are off.
+
 If you plan to use a separate database, `configure a router
 <Storing Silk data in a separate database_>`_ before migrating.
 For the default database, create Silk's tables with:

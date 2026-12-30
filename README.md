@@ -109,6 +109,9 @@ python manage.py collectstatic
 Silk will automatically begin interception of requests and you can proceed to add profiling
 if required. The UI can be reached at `/silk/`
 
+**Warning:** By default anybody can access the user interface. Before deploying Silk anywhere that other people can reach,
+turn on [authentication and authorisation](#authenticationauthorisation). `python manage.py check --deploy` warns if both are off.
+
 ### Alternative Installation
 
 Via [github tags](https://github.com/django-commons/django-silk/releases):
