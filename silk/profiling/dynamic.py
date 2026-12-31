@@ -128,35 +128,16 @@ def _get_source_lines(func):
 
 def _new_func_from_source(source, func):
     """
-    Create new function defined in source but maintain context from func
+    Create new function defined in source that shares its globals with func
 
-    @param func: The function whose global + local context we will use
+    @param func: The function whose globals we will use
     @param source: Python source code containing def statement
     """
     src_str = ''.join(source)
-    frames = inspect.getouterframes(inspect.currentframe())
-    calling_frame = frames[2][0]
-
     context = {}
-    # My initial instinct was: exec src_str in func.func_globals.items(), calling_frame.f_locals
-    # however this seems to break the function closure so caveat here is that we create a new
-    # function with the locals merged into the globals.
-    #
-    # Possible consequences I can think of:
-    #   - If a global exists that already has the same name as the local, it will be overwritten in
-    #     in the context of this function. This shouldnt matter though as the global should have already
-    #     been hidden by the new name?
-    #
-    # This functionality should be considered experimental as no idea what other consequences there
-    # could be.
-    #
-    # relevant: https://stackoverflow.com/questions/2749655/why-are-closures-broken-within-exec
-    globals = func.__globals__
-    locals = calling_frame.f_locals
-    combined = globals.copy()
-    combined.update(locals)
     Logger.debug('New src_str:\n %s' % src_str)
-    exec(src_str, combined, context)
+    # Use the module's own globals rather than a copy, so that the new function can still update them.
+    exec(src_str, func.__globals__, context)
     return context[func.__name__]
 
 
@@ -191,7 +172,7 @@ def _inject_context_manager_func(func, start_line, end_line, name):
                 print '2'
             print '3'
 
-    closures, globals & locals are honoured
+    foo keeps using the globals of its module
 
     The middleware calls this on every request, so a block that was already injected is not injected
     again. The injected copy has no source file, so it remembers the original function and its blocks.
@@ -206,6 +187,10 @@ def _inject_context_manager_func(func, start_line, end_line, name):
     original, blocks = getattr(original, '_silk_dynamic_blocks', (original, []))
     if block in blocks:
         return func
+    for other_start, other_end, other_name in blocks:
+        if start_line < other_start < end_line < other_end or other_start < start_line < other_end < end_line:
+            raise ValueError('Lines %d-%d (%s) and %d-%d (%s) of function %s partly overlap' % (
+                other_start, other_end, other_name, start_line, end_line, name, original.__name__))
     blocks = blocks + [block]
     source = _get_source_lines(original)
     # Each entry stays at its original line number, and the shortest block goes first so that longer

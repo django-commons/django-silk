@@ -82,6 +82,23 @@ class TestApplyDynamicMappings(TestCase):
             foo()
             self.assertTrue(mock_DataCollector.return_value.register_profile.call_count)
 
+    def test_dynamic_context_manager_and_decorator(self):
+        """Both profiles are recorded from the first request, whichever is listed first."""
+        from .data import dynamic
+        original = dynamic.foo2
+        middleware = SilkyMiddleware(fake_get_response)
+        whole = {'module': 'tests.data.dynamic', 'function': 'foo2', 'name': 'whole'}
+        block = {**whole, 'start_line': 1, 'end_line': 2, 'name': 'block'}
+        for mappings in ([whole, block], [block, whole]):
+            SilkyConfig().SILKY_DYNAMIC_PROFILING = mappings
+            with self.subTest(mappings=mappings), patch.object(dynamic, 'foo2', original):
+                middleware._apply_dynamic_mappings()
+                mock = mock_data_collector()
+                with patch('silk.profiling.profiler.DataCollector', return_value=mock):
+                    dynamic.foo2()
+                names = [call.args[0]['name'] for call in mock.register_profile.call_args_list]
+                self.assertCountEqual(names, ['whole', 'block'])
+
     def test_invalid_dynamic_context_manager(self):
         middleware = SilkyMiddleware(fake_get_response)
         SilkyConfig().SILKY_DYNAMIC_PROFILING = [

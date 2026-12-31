@@ -134,7 +134,11 @@ class SilkyMiddleware:
         return response
 
     def _apply_dynamic_mappings(self):
-        dynamic_profile_configs = config.SILKY_DYNAMIC_PROFILING
+        # Line ranges rebuild the function from its source, which would drop a decorator applied before them.
+        dynamic_profile_configs = sorted(
+            config.SILKY_DYNAMIC_PROFILING,
+            key=lambda conf: not (conf.get('start_line') and conf.get('end_line')),
+        )
         for conf in dynamic_profile_configs:
             module = conf.get('module')
             function = conf.get('function')

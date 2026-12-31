@@ -66,6 +66,14 @@ def lines(calls):
     calls.append('d')
 
 
+counter = 0
+
+
+def count():
+    global counter
+    counter += 1
+
+
 def source_file_name():
     file_name = __file__
     if file_name[-1] == 'c':
@@ -189,6 +197,17 @@ class TestInjectContextManager(TestCase):
     def test_nested_blocks(self):
         self.assertEqual(self._run((1, 4, 'x'), (1, 2, 'y')), 'a <x <y b y> c d x>')
         self.assertEqual(self._run((2, 3, 'y'), (1, 4, 'x')), 'a <x b <y c y> d x>')
+
+    def test_partly_overlapping_blocks(self):
+        for blocks in ([(1, 3, 'x'), (2, 4, 'y')], [(2, 4, 'y'), (1, 3, 'x')]):
+            with self.subTest(blocks=blocks), self.assertRaisesMessage(ValueError, 'partly overlap'):
+                self._run(*blocks)
+
+    def test_function_can_change_a_global(self):
+        with patch(f'{__name__}.count', count), patch(f'{__name__}.counter', 0):
+            inject_context_manager_func(__name__, 'count', 1, 2, 'x')
+            count()
+            self.assertEqual(counter, 1)
 
     def test_block_and_whole_function(self):
         with patch(f'{__name__}.lines', lines):
