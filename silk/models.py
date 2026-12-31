@@ -6,6 +6,7 @@ import re
 from uuid import uuid4
 
 import sqlparse
+from sqlparse.exceptions import SQLParseError
 from django.core.files.storage import storages
 from django.core.files.storage.handler import InvalidStorageError
 from django.db import models, router, transaction
@@ -279,11 +280,17 @@ class SQLQuery(models.Model):
 
     @property
     def formatted_query(self):
-        return sqlparse.format(self.query, reindent=True, keyword_case='upper')
+        try:
+            return sqlparse.format(self.query, reindent=True, keyword_case='upper')
+        except SQLParseError:
+            return self.query
 
     @property
     def num_joins(self):
-        parsed_query = sqlparse.parse(self.query)
+        try:
+            parsed_query = sqlparse.parse(self.query)
+        except SQLParseError:
+            return 0
         count = 0
         for statement in parsed_query:
             count += sum(map(lambda t: t.match(sqlparse.tokens.Keyword, r'\.*join\.*', regex=True), statement.flatten()))
@@ -291,7 +298,12 @@ class SQLQuery(models.Model):
 
     @property
     def first_keywords(self):
-        parsed_query = sqlparse.parse(self.query)
+        try:
+            parsed_query = sqlparse.parse(self.query)
+        except SQLParseError:
+            return ''
+        if not parsed_query:
+            return ''
         keywords = []
         for statement in parsed_query[0].tokens:
             if not statement.is_keyword:
