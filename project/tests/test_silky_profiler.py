@@ -68,11 +68,14 @@ class TestProfilerRequests(TestCase):
         instances = []
 
         class CustomProfile(silk_profile):
+            def __init__(self, suffix):
+                super().__init__(name=f'custom_{suffix}')
+
             def _start_queries(self):
                 instances.append(self)
                 super()._start_queries()
 
-        custom_profile = CustomProfile(name='custom_profile')
+        custom_profile = CustomProfile('profile')
 
         @custom_profile
         def func():

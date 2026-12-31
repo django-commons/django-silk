@@ -1,3 +1,4 @@
+import copy
 import inspect
 import logging
 import time
@@ -138,7 +139,7 @@ class silk_profile:
                 @wraps(view_func)
                 def wrapped_target(*args, **kwargs):
                     # Per-call state, so recursive and concurrent calls get their own profile.
-                    profiler = type(self)(self.name, self._dynamic)
+                    profiler = copy.copy(self)
                     with silk_meta_profiler():
                         try:
                             func_code = target.__code__
