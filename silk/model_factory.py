@@ -39,7 +39,7 @@ def _parse_content_type(content_type):
     """best efforts on pulling out the content type and encoding from content-type header"""
     try:
         content_type, params = parse_header_parameters(content_type)
-    except ValueError:  # Malformed or too long
+    except (LookupError, ValueError):  # Malformed or too long; before 5.2.18 and 6.0.9, Django can raise LookupError
         return content_type.split(';')[0].strip().lower(), None
     return content_type, params.get('charset')
 

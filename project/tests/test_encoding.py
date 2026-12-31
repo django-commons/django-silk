@@ -1,6 +1,6 @@
 import json
 import logging
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from django.test import TestCase
 
@@ -174,6 +174,16 @@ class TestEncodingForResponse(TestCase):
         body, content = factory.body()
         self.assertDictEqual(json.loads(body), d)
         self.assertEqual(mock.content, content)
+
+    @patch('silk.model_factory.parse_header_parameters', side_effect=LookupError('unknown encoding: '))
+    def test_content_type_that_django_cannot_parse(self, _):
+        """Django 5.2.17 raises LookupError for this header"""
+        mock_response = Mock()
+        mock_response.headers = {HTTP_CONTENT_TYPE: "application/json; name*=''%41"}
+        mock_response.content = b'{"x": 1}'
+        mock_response.get = mock_response.headers.get
+        body, content = ResponseModelFactory(mock_response).body()
+        self.assertDictEqual(json.loads(body), {'x': 1})
 
 
 class TestJavaScriptContentTypeResponse(TestCase):
