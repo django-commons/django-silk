@@ -266,7 +266,7 @@ def post(request, post_id):
 # Profile a method in a view class
 class MyView(View):
     @silk_profile(name='View Blog Post')
-    def get(self, request):
+    def get(self, request, post_id):
         p = Post.objects.get(pk=post_id)
         return render(request, 'post.html', {
             'post': p
@@ -280,7 +280,7 @@ narrowing down slowness to particular database records.
 
 ```python
 def post(request, post_id):
-    with silk_profile(name='View Blog Post #%d' % self.pk):
+    with silk_profile(name='View Blog Post #%d' % post_id):
         p = Post.objects.get(pk=post_id)
         return render(request, 'post.html', {
             'post': p
