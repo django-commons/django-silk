@@ -4,6 +4,7 @@
 **Fixes:**
 
  - The requests list loads each request's response and SQL time with the page, instead of two queries per listed request
+ - Dynamic profiling with `start_line` and `end_line` no longer fails every request after the first (#965)
 
 **Maintenance and Cleanup:**
 

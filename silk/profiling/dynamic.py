@@ -2,6 +2,7 @@ import inspect
 import logging
 import re
 import sys
+import textwrap
 
 from silk.profiling.profiler import silk_profile
 
@@ -159,6 +160,14 @@ def _new_func_from_source(source, func):
     return context[func.__name__]
 
 
+def _innermost(func):
+    """
+    Return the plain function behind any decorators and method binding
+    """
+    func = inspect.unwrap(func)
+    return getattr(func, '__func__', func)
+
+
 def _inject_context_manager_func(func, start_line, end_line, name):
     """
     injects a context manager into the given function
@@ -184,24 +193,40 @@ def _inject_context_manager_func(func, start_line, end_line, name):
 
     closures, globals & locals are honoured
 
+    The middleware calls this on every request, so a block that was already injected is not injected
+    again. The injected copy has no source file, so it remembers the original function and its blocks.
+
     @param func: object of type<function> or type<instancemethod>
     @param start_line: line at which to inject 'with' statement. line num. is relative to the func, not the module.
     @param end_line: line at which to exit the context
     @param name: name of the profiler
     """
-    source = _get_source_lines(func)
-    start_line += 1
-    end_line += 1
-    ws = _get_ws(source[start_line])
-    for i in range(start_line, end_line):
-        try:
-            source[i] = '  ' + source[i]
-        except IndexError:
-            raise IndexError('Function %s does not have line %d' % (func.__name__, i))
-
-    source.insert(start_line, ws + "from silk.profiling.profiler import silk_profile\n")
-    source.insert(start_line + 1, ws + "with silk_profile('%s', _dynamic=True):\n" % name)
-    return _new_func_from_source(source, func)
+    block = (start_line, end_line, name)
+    original = _innermost(func)
+    original, blocks = getattr(original, '_silk_dynamic_blocks', (original, []))
+    if block in blocks:
+        return func
+    blocks = blocks + [block]
+    source = _get_source_lines(original)
+    # Each entry stays at its original line number, and the shortest block goes first so that longer
+    # ones can wrap it.
+    for start_line, end_line, name in sorted(blocks, key=lambda b: b[1] - b[0]):
+        start_line += 1
+        end_line += 1
+        ws = _get_ws(source[start_line].splitlines()[0])
+        for i in range(start_line, end_line):
+            try:
+                source[i] = textwrap.indent(source[i], '  ')
+            except IndexError:
+                raise IndexError('Function %s does not have line %d' % (func.__name__, i))
+        source[start_line] = (
+            ws + "from silk.profiling.profiler import silk_profile\n"
+            + ws + "with silk_profile('%s', _dynamic=True):\n" % name
+            + source[start_line]
+        )
+    new_func = _new_func_from_source(source, original)
+    _innermost(new_func)._silk_dynamic_blocks = (original, blocks)
+    return new_func
 
 
 def is_str_typ(o):
