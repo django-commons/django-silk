@@ -1,5 +1,6 @@
 from unittest.mock import Mock, patch
 
+from django.contrib.auth.models import User
 from django.http import HttpResponse
 from django.test import RequestFactory, TestCase
 
@@ -84,8 +85,24 @@ class TestViewNameFunc(TestCase):
 
     def test_callback_failure_keeps_the_response_and_default_name(self):
         SilkyConfig().SILKY_VIEW_NAME_FUNC = Mock(side_effect=ValueError)
-        with self.assertLogs('silk.middleware', level='WARNING'):
+        with self.assertLogs('silk.middleware', level='WARNING') as logs:
             self.assertEqual(self.record('Books').view_name, 'example_app:index')
+        self.assertIn('ValueError', logs.output[0])
+
+    def test_only_view_queries_are_recorded(self):
+        def view(request):
+            User.objects.filter(username='in_view').exists()
+            return HttpResponse('ok')
+
+        def view_name(request):
+            User.objects.filter(username='in_callback').exists()
+            return 'Books'
+
+        SilkyConfig().SILKY_VIEW_NAME_FUNC = view_name
+        SilkyMiddleware(view)(RequestFactory().get('/example_app/'))
+        recorded = Request.objects.get(pk=DataCollector().request.pk)
+        self.assertEqual(recorded.view_name, 'Books')
+        self.assertIn('in_view', recorded.queries.get().query)
 
     def test_no_callback_keeps_path_only(self):
         SilkyConfig().SILKY_VIEW_NAME_FUNC = None

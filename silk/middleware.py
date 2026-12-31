@@ -97,15 +97,25 @@ def _should_record_response(response):
     return response.status_code in status_codes
 
 
-def _view_name(request, default):
+def _set_view_name(request):
+    collector = DataCollector()
+    silk_request = collector.request
+    if not silk_request:
+        return
+
+    # Keep the callback's time and queries out of the application profile.
+    collector.stop_python_profiler()
+    silk_request.end_time = timezone.now()
+    collector.request = None
     try:
         name = config.SILKY_VIEW_NAME_FUNC(request)
         # Reject names the database cannot store before saving the response.
         if isinstance(name, str) and b'\x00' not in name.encode('utf-8'):
-            return name.strip() or default
+            silk_request.view_name = name.strip() or silk_request.view_name
     except Exception:
-        Logger.warning('SILKY_VIEW_NAME_FUNC failed, keeping the resolved view name')
-    return default
+        Logger.warning('SILKY_VIEW_NAME_FUNC failed, keeping the resolved view name', exc_info=True)
+    finally:
+        collector.request = silk_request
 
 
 class TestMiddleware:
@@ -208,9 +218,7 @@ class SilkyMiddleware:
                     silk_request = None
                 elif silk_request:
                     ResponseModelFactory(response).construct_response_model()
-                    silk_request.end_time = timezone.now()
-                    if config.SILKY_VIEW_NAME_FUNC is not None:
-                        silk_request.view_name = _view_name(request, silk_request.view_name)
+                    silk_request.end_time = silk_request.end_time or timezone.now()
                     collector.finalise()
                 else:
                     Logger.error(
@@ -229,6 +237,8 @@ class SilkyMiddleware:
         max_attempts = 2
         attempts = 1
         if getattr(request, 'silk_is_intercepted', False):
+            if config.SILKY_VIEW_NAME_FUNC is not None and _should_record_response(response):
+                _set_view_name(request)
             while attempts <= max_attempts:
                 if attempts > 1:
                     Logger.debug('Retrying _process_response; attempt %s' % attempts)
