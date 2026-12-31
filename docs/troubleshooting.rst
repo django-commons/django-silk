@@ -59,7 +59,12 @@ time twice.
 Garbage Collection
 ------------------
 
-Garbage collection skips the requests that another transaction has locked, so collections that run at the same time do not deadlock. Databases without ``SELECT ... FOR UPDATE SKIP LOCKED`` (e.g. MariaDB before 10.6) can still run into `deadlock <https://github.com/django-commons/django-silk/issues/294>`_ issues. To avoid them, or to keep the deletion out of your requests, decouple silk's garbage collection from your webserver's request processing: set ``SILKY_MAX_RECORDED_REQUESTS_CHECK_PERCENT=0`` and trigger it manually, e.g. in a cron job:
+When several workers delete old requests at the same time, each one skips the requests that another has locked, so they normally don't deadlock. `Deadlocks <https://github.com/django-commons/django-silk/issues/294>`_ are still possible in two cases:
+
+- **The database doesn't support** ``SELECT ... FOR UPDATE SKIP LOCKED`` (e.g. MariaDB before 10.6). Run garbage collection outside of your webserver's requests, as shown below.
+- **On MySQL and MariaDB,** ``SILKY_MAX_RECORDED_REQUESTS`` **is so low that requests are deleted before they finish.** Raise the limit.
+
+To run garbage collection separately, which also keeps the deletion out of your requests, set ``SILKY_MAX_RECORDED_REQUESTS_CHECK_PERCENT=0`` and trigger it manually, e.g. in a cron job:
 
 .. code-block:: bash
 
