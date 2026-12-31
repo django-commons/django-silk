@@ -17,6 +17,8 @@ from silk.config import SilkyConfig
 Logger = logging.getLogger('silk.model_factory')
 
 content_types_json = ['application/json',
+                      'application/x-json',
+                      'text/json',
                       'text/x-json']
 content_types_js = ['application/javascript',
                     'application/x-javascript',

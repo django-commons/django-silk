@@ -88,7 +88,7 @@ class MaskSensitiveDataInResponseTest(TestCase):
 
     def test_masks_all_json_content_types(self):
         SilkyConfig().SILKY_MASK_RESPONSE_BODY = True
-        for content_type in ('application/vnd.api+json', 'application/problem+json; charset=UTF-8', 'Application/JSON'):
+        for content_type in ('application/x-json', 'text/json', 'application/vnd.api+json', 'application/problem+json; charset=UTF-8', 'Application/JSON'):
             with self.subTest(content_type=content_type):
                 response = _make_mock_response(b'{"x": "public", "token": "hidden"}', content_type=content_type)
                 silky_response = self._build_factory(response).construct_response_model()

@@ -261,9 +261,11 @@ class TestJavaScriptContentTypeRequest(TestCase):
 
 
 class TestJSONContentTypes(TestCase):
-    """Types with a +json suffix are JSON, and content types are case-insensitive"""
+    """Alternative names for JSON and types with a +json suffix are JSON, and content types are case-insensitive"""
 
     content_types = [
+        'application/x-json',
+        'text/json',
         'application/vnd.api+json',
         'application/problem+json; charset=UTF-8',
         'Application/JSON',
