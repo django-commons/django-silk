@@ -22,10 +22,18 @@ class TestViewSQL(TestCase):
             for i in range(12)
         ])
         url = silky_reverse('request_sql', kwargs={'request_id': request.pk})
+        original_from_db = SQLQuery.from_db.__func__
+        loaded_queries = []
+
+        def count_from_db(cls, *args, **kwargs):
+            query = original_from_db(cls, *args, **kwargs)
+            loaded_queries.append(query.pk)
+            return query
+
         with (
             patch.object(SilkyConfig(), 'SILKY_AUTHENTICATION', False),
             patch.object(SilkyConfig(), 'SILKY_AUTHORISATION', False),
-            patch.object(SQLQuery, 'from_db', wraps=SQLQuery.from_db) as load_query,
+            patch.object(SQLQuery, 'from_db', classmethod(count_from_db)),
         ):
             response = self.client.get(url, {'per_page': 5, 'page': 2})
 
@@ -38,4 +46,4 @@ class TestViewSQL(TestCase):
             [q.start_time_relative for q in page],
             [timedelta(seconds=i) for i in range(6, 1, -1)],
         )
-        self.assertEqual(load_query.call_count, 5)
+        self.assertEqual(loaded_queries, [q.pk for q in page])
