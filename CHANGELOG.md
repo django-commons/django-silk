@@ -1,14 +1,57 @@
 # Change Log
 ## Unreleased
 
+
+## [5.7.0](https://github.com/django-commons/django-silk/tree/5.7.0) (2026-12-30)
+:release-by: Albert Wang (@albertyw)
+[Full Changelog](https://github.com/django-commons/django-silk/compare/5.6.0..5.7.0)
+
+This will be the final release to support Python 3.10.
+
+`python manage.py check --deploy` now warns (`silk.W001`) when both `SILKY_AUTHENTICATION`
+and `SILKY_AUTHORISATION` are off, which is the default.  If you run it with
+`--fail-level WARNING`, turn on access control or add `silk.W001` to `SILENCED_SYSTEM_CHECKS`.
+
+**Features/Enhancements:**
+
+ - Add SILKY_INTERCEPT_STATUS_CODES setting to only record requests with matching response status codes (#922) @AdrianVillegas2416
+ - Add SILKY_EXPLAIN_QUERIES setting to disable EXPLAIN queries (#939) @Alikhan7RK
+ - Add SILKY_MASK_RESPONSE_BODY setting to mask sensitive fields in JSON responses (#954) @david36lol
+ - Add a `check --deploy` warning when the Silk user interface is open to everyone (#963) @albertyw
+
 **Fixes:**
 
- - The requests list loads each request's response and SQL time with the page, instead of two queries per listed request
+ - Serialize JSON array bodies in the curl snippet (#928) @youdie006
+ - Record two-character response header values correctly (#936) @imsurya26
+ - Skip EXPLAIN for failed queries so the original database error is raised (#927) @gabesgh
+ - Give each silk_profile decorator call its own profile (#937) @imsurya26
+ - Make date filters timezone-aware when USE_TZ is enabled (#950) @Alikhan7RK
+ - Catch UnicodeEncodeError when formatting SQL query params (#959) @DerekGang
+ - Load each request's response and SQL time with the requests list, instead of two queries per listed request (#947) @MaciejZiel
+ - Apply dynamic profiling decorators only once (#953) @Ali-Karaki
+ - Do not add a second EXPLAIN to queries from QuerySet.explain() (#955) @tm-droid
+ - Truncate long request paths in cards and rows (#948) @addielaruee
+ - Only delete .prof files when clearing profiles (#956) @erendirek
+ - Quote the values in the generated curl command (#957) @erendirek
+ - Show seconds in timestamps from earlier days and keep the second near its end (#960) @amalsaidov
+ - Do not fail a query when its EXPLAIN output cannot be decoded (#962) @himanshu0699
+ - Skip locked requests in garbage collection to avoid deadlocks (#964) @mansur-akhmadi
+ - Recognize +json, mixed-case content types, and charsets in any position (#967) @albertyw
+ - Inject dynamic line-range profiles only once (#966) @prassu017
 
 **Maintenance and Cleanup:**
 
- - Switched to trusted publisher release process with Django Commons
- - Switch from Jazzband org to Django Commons
+ - Move test dependencies from requirements.txt into a pyproject.toml dependency group (#914) @albertyw
+ - Drop redundant pygments pin from test dependencies (#923) @albertyw
+ - Fix flaky profile parser test when GC finalizers run during profiling (#925) @albertyw
+ - Require approval for Jazzband uploads (#929) @jezdez
+ - Switch from Jazzband to Django Commons, with a trusted publisher release process (#938) @tim-schilling
+ - Fix typo in TestAnalyzeQueries teardown (#945) @Alikhan7RK
+ - Fix flaky profiler timing tests by allowing for normal sleep overshoot (#946) @albertyw
+ - Drop vulnerable pillow test dependency by using FileField for example app photos (#934) @albertyw
+ - Explain how to read overall and SQL timings for a request (#952) @blanketstudios
+ - Show how to store Silk data in a separate database (#958) @blanketstudios
+ - Recommend a separate directory for binary profiles (#968) @albertyw
 
 
 ## [5.6.0](https://github.com/django-commons/django-silk/tree/5.6.0) (2026-09-11)
