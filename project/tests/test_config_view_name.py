@@ -8,7 +8,8 @@ from silk.collector import DataCollector
 from silk.config import SilkyConfig
 from silk.errors import SilkNotConfigured
 from silk.middleware import SilkyMiddleware, silky_reverse
-from silk.models import Request
+from silk.models import Profile, Request
+from silk.profiling.profiler import silk_profile
 
 
 class TestViewNameFunc(TestCase):
@@ -78,22 +79,40 @@ class TestViewNameFunc(TestCase):
         SilkyMiddleware(lambda request: HttpResponse())(RequestFactory().get('/example_app/'))
         config.SILKY_VIEW_NAME_FUNC.assert_not_called()
 
+    def test_skips_callback_if_the_collector_was_cleared(self):
+        def view(request):
+            DataCollector().clear()
+            return HttpResponse('ok')
+
+        callback = Mock()
+        SilkyConfig().SILKY_VIEW_NAME_FUNC = callback
+        response = SilkyMiddleware(view)(RequestFactory().get('/example_app/'))
+        self.assertEqual(response.content, b'ok')
+        callback.assert_not_called()
+
     def test_invalid_setting(self):
         SilkyConfig().SILKY_VIEW_NAME_FUNC = 'invalid'
         with self.assertRaises(SilkNotConfigured):
             SilkyMiddleware(lambda request: HttpResponse())
 
     def test_callback_failure_keeps_the_response_and_default_name(self):
-        SilkyConfig().SILKY_VIEW_NAME_FUNC = Mock(side_effect=ValueError)
+        @silk_profile()
+        def view_name(request):
+            raise ValueError
+
+        SilkyConfig().SILKY_VIEW_NAME_FUNC = view_name
         with self.assertLogs('silk.middleware', level='WARNING') as logs:
             self.assertEqual(self.record('Books').view_name, 'example_app:index')
         self.assertIn('ValueError', logs.output[0])
+        self.assertFalse(Profile.objects.exists())
 
-    def test_only_view_queries_are_recorded(self):
+    def test_only_view_queries_and_profiles_are_recorded(self):
+        @silk_profile()
         def view(request):
             User.objects.filter(username='in_view').exists()
             return HttpResponse('ok')
 
+        @silk_profile()
         def view_name(request):
             User.objects.filter(username='in_callback').exists()
             return 'Books'
@@ -103,6 +122,7 @@ class TestViewNameFunc(TestCase):
         recorded = Request.objects.get(pk=DataCollector().request.pk)
         self.assertEqual(recorded.view_name, 'Books')
         self.assertIn('in_view', recorded.queries.get().query)
+        self.assertEqual(list(Profile.objects.values_list('name', 'request_id')), [('view', recorded.pk)])
 
     def test_no_callback_keeps_path_only(self):
         SilkyConfig().SILKY_VIEW_NAME_FUNC = None
