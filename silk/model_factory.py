@@ -228,6 +228,12 @@ class RequestModelFactory:
         encoded_query_params = ''
         if query_params:
             query_params_dict = dict(zip(query_params.keys(), query_params.values()))
+            key_string = '|'.join(SilkyConfig().SILKY_SENSITIVE_KEYS)
+            if key_string:
+                pattern = re.compile(key_string, re.I)
+                for key in query_params_dict:
+                    if pattern.search(key):
+                        query_params_dict[key] = RequestModelFactory.CLEANSED_SUBSTITUTE
             encoded_query_params = json.dumps(query_params_dict, ensure_ascii=SilkyConfig().SILKY_JSON_ENSURE_ASCII)
         return encoded_query_params
 

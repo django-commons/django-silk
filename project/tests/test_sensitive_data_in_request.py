@@ -1,7 +1,7 @@
 import json
 from unittest.mock import Mock
 
-from django.test import TestCase
+from django.test import RequestFactory, TestCase
 
 from silk.config import SilkyConfig
 from silk.model_factory import RequestModelFactory
@@ -203,6 +203,23 @@ class TestEncodingForRequests(TestCase):
                 self.assertEqual(datum['username'], RequestModelFactory.CLEANSED_SUBSTITUTE)
                 self.assertEqual(datum['password'], RequestModelFactory.CLEANSED_SUBSTITUTE)
                 self.assertEqual(datum['x'], 'testunmasked')
+
+    def test_sensitive_query_params(self):
+        request = RequestFactory().get('/', {'Access_Token': 'testtoken', 'next': '/api/users', 'page': '2'})
+        query_params = json.loads(RequestModelFactory(request).query_params())
+
+        self.assertEqual(query_params, {
+            'Access_Token': RequestModelFactory.CLEANSED_SUBSTITUTE,
+            'next': '/api/users',
+            'page': '2',
+        })
+
+    def test_query_params_remain_unmasked_with_empty_settings(self):
+        SilkyConfig().SILKY_SENSITIVE_KEYS = {}
+        request = RequestFactory().get('/', {'token': 'testtoken'})
+        query_params = json.loads(RequestModelFactory(request).query_params())
+
+        self.assertEqual(query_params, {'token': 'testtoken'})
 
     def test_authorization_header(self):
         mock_request = Mock()
