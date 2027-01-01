@@ -1,7 +1,7 @@
 import json
 from unittest.mock import Mock
 
-from django.test import TestCase
+from django.test import RequestFactory, TestCase
 
 from silk.config import SilkyConfig
 from silk.model_factory import RequestModelFactory
@@ -241,6 +241,21 @@ class TestEncodingForRequests(TestCase):
 
         self.assertIn('cookie', json_headers)
         self.assertEqual(json_headers['cookie'], 'Cookies!!!')
+
+    def test_hide_headers_containing_sensitive_keys(self):
+        request = RequestFactory().get('/', headers={'X-Api-Key': 'testkey', 'X-Auth-Token': 'testtoken', 'X-Page': '2'})
+        headers = json.loads(RequestModelFactory(request).encoded_headers())
+
+        self.assertEqual(headers['x-api-key'], RequestModelFactory.CLEANSED_SUBSTITUTE)
+        self.assertEqual(headers['x-auth-token'], RequestModelFactory.CLEANSED_SUBSTITUTE)
+        self.assertEqual(headers['x-page'], '2')
+
+    def test_headers_remain_unmasked_with_empty_settings(self):
+        SilkyConfig().SILKY_SENSITIVE_KEYS = {}
+        request = RequestFactory().get('/', headers={'X-Api-Key': 'testkey'})
+        headers = json.loads(RequestModelFactory(request).encoded_headers())
+
+        self.assertEqual(headers['x-api-key'], 'testkey')
 
     def test_hide_sensitive_headers(self):
         SilkyConfig().SILKY_SENSITIVE_KEYS = ["foo", "bar"]

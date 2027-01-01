@@ -96,15 +96,16 @@ class RequestModelFactory:
         """
         From Django docs (https://docs.djangoproject.com/en/2.0/ref/request-response/#httprequest-objects):
         """
-        sensitive_headers = set(map(str.lower, SilkyConfig().SILKY_SENSITIVE_KEYS))
-        sensitive_headers.add('authorization')
+        key_string = '|'.join(SilkyConfig().SILKY_SENSITIVE_KEYS)
+        pattern = re.compile(key_string, re.I) if key_string else None
+        sensitive_headers = {'authorization'}
         if SilkyConfig().SILKY_HIDE_COOKIES:
             sensitive_headers.add('cookie')
 
         headers = {}
         for k, v in self.request.headers.items():
             k = k.lower()
-            if k in sensitive_headers:
+            if k in sensitive_headers or (pattern and pattern.search(k)):
                 v = RequestModelFactory.CLEANSED_SUBSTITUTE
             headers[k] = v
 
