@@ -47,3 +47,27 @@ class TestViewSQL(TestCase):
             [timedelta(seconds=i) for i in range(6, 1, -1)],
         )
         self.assertEqual(loaded_queries, [q.pk for q in page])
+
+    def test_request_sql_paginates_tied_start_times_by_primary_key(self):
+        start = timezone.now()
+        request = Request.objects.create(path='/example', method='GET', start_time=start)
+        queries = SQLQuery.objects.bulk_create([
+            SQLQuery(request=request, query='SELECT %s' % i, start_time=start)
+            for i in range(12)
+        ])
+        url = silky_reverse('request_sql', kwargs={'request_id': request.pk})
+        actual = []
+        expected = sorted([query.pk for query in queries], reverse=True)
+
+        with (
+            patch.object(SilkyConfig(), 'SILKY_AUTHENTICATION', False),
+            patch.object(SilkyConfig(), 'SILKY_AUTHORISATION', False),
+        ):
+            for number in (1, 2, 3):
+                response = self.client.get(url, {'per_page': 5, 'page': number})
+                self.assertEqual(response.status_code, 200)
+                page = response.context['items']
+                self.assertEqual(page.paginator.object_list.query.order_by, ('-start_time', '-pk'))
+                actual.extend(query.pk for query in page)
+
+        self.assertEqual(actual, expected)
