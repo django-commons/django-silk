@@ -1,5 +1,6 @@
 from django.apps import AppConfig
-from django.core.checks import Tags, Warning, register
+from django.conf import settings
+from django.core.checks import Error, Tags, Warning, register
 
 from silk.config import SilkyConfig
 
@@ -21,3 +22,24 @@ def check_ui_access(app_configs, **kwargs):
         ),
         id="silk.W001",
     )]
+
+
+@register()
+def check_middleware_listed_once(app_configs, **kwargs):
+    middleware = getattr(settings, 'MIDDLEWARE', None) or []
+    middleware_paths = {
+        'silk.middleware.SilkyMiddleware',
+        SilkyConfig().SILKY_MIDDLEWARE_CLASS,
+    }
+    count = sum(1 for entry in middleware if entry in middleware_paths)
+    if count > 1:
+        return [Error(
+            f"SilkyMiddleware is listed {count} times in MIDDLEWARE.",
+            hint=(
+                "Remove the duplicate entries. Each SilkyMiddleware instance intercepts "
+                "the request, so the duplicate tries to record the response twice and "
+                "raises an IntegrityError."
+            ),
+            id="silk.E001",
+        )]
+    return []
