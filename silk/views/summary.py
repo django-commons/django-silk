@@ -1,4 +1,6 @@
-from django.db.models import Avg, Count, Max, Sum
+from collections import defaultdict
+
+from django.db.models import Count, Sum
 from django.shortcuts import render
 from django.template.context_processors import csrf
 from django.utils.decorators import method_decorator
@@ -8,66 +10,100 @@ from silk import models
 from silk.auth import login_possibly_required, permissions_possibly_required
 from silk.request_filters import BaseFilter, FiltersManager, filters_from_request
 
+TOP_VIEWS = 5
+
+
+class RequestFigure:
+    """
+    One figure of the requests: its average, and the request where it is highest in each view.
+    Requests without a value, such as the query time of a request without queries, do not count.
+    """
+
+    def __init__(self, field):
+        self.field = field
+        self.count = 0
+        self.total = 0
+        self.total_by_view = defaultdict(int)
+        self.highest_by_view = {}
+
+    def add(self, row):
+        value = row[self.field]
+        if value is None:
+            return
+        view_name = row['view_name']
+        self.count += 1
+        self.total += value
+        self.total_by_view[view_name] += value
+        if view_name not in self.highest_by_view or value > self.highest_by_view[view_name][self.field]:
+            self.highest_by_view[view_name] = row
+
+    @property
+    def average(self):
+        return self.total / self.count if self.count else None
+
+    def _sorted(self, rows):
+        return sorted(rows, key=lambda row: row[self.field], reverse=True)
+
+    def highest_of_slowest_views(self):
+        """The highest request of the views whose single highest request is the highest"""
+        return self._sorted(self.highest_by_view.values())[:TOP_VIEWS]
+
+    def highest_of_busiest_views(self):
+        """The highest request of the views that have the highest total"""
+        totals = [(total, view_name) for view_name, total in self.total_by_view.items() if total >= 0]
+        totals.sort(key=lambda item: item[0], reverse=True)
+        return self._sorted(self.highest_by_view[view_name] for _, view_name in totals[:TOP_VIEWS])
+
 
 class SummaryView(View):
     filters_key = 'summary_filters'
     filters_manager = FiltersManager(filters_key)
 
-    def _avg_num_queries(self, filters):
-        queries__aggregate = models.Request.objects.filter(*filters).annotate(num_queries=Count('queries')).aggregate(num=Avg('num_queries'))
-        return queries__aggregate['num']
+    def _request_figures(self, filters):
+        """
+        Work out the time, number of queries and query time of the requests in one query.
 
-    def _avg_time_spent_on_queries(self, filters):
-        taken__aggregate = models.Request.objects.filter(*filters).annotate(time_spent=Sum('queries__time_taken')).aggregate(num=Avg('time_spent'))
-        return taken__aggregate['num']
+        It reads one short row per request. Selecting whole requests would make some
+        databases carry the recorded bodies through the join with the queries.
+        """
+        figures = [RequestFigure('time_taken'), RequestFigure('num_queries'), RequestFigure('db_time')]
+        rows = models.Request.objects.filter(*filters).values('pk', 'view_name', 'time_taken').annotate(
+            num_queries=Count('queries'),
+            db_time=Sum('queries__time_taken'),
+        )
+        for row in rows.iterator():
+            for figure in figures:
+                figure.add(row)
+        return figures
 
-    def _avg_overall_time(self, filters):
-        taken__aggregate = models.Request.objects.filter(*filters).annotate(time_spent=Sum('time_taken')).aggregate(num=Avg('time_spent'))
-        return taken__aggregate['num']
-
-    # TODO: Find a more efficient way to do this. Currently has to go to DB num. views + 1 times and is prob quite expensive
-    def _longest_query_by_view(self, filters):
-        values_list = models.Request.objects.filter(*filters).values_list("view_name").annotate(max=Max('time_taken')).filter(max__isnull=False).order_by('-max')[:5]
-        requests = []
-        for view_name, _ in values_list:
-            request = models.Request.objects.filter(view_name=view_name, *filters).filter(time_taken__isnull=False).order_by('-time_taken')[0]
-            requests.append(request)
-        return sorted(requests, key=lambda item: item.time_taken, reverse=True)
-
-    def _time_spent_in_db_by_view(self, filters):
-        values_list = models.Request.objects.filter(*filters).values_list('view_name').annotate(t=Sum('queries__time_taken')).filter(t__gte=0).order_by('-t')[:5]
-        requests = []
-        for view, _ in values_list:
-            r = models.Request.objects.filter(view_name=view, *filters).annotate(t=Sum('queries__time_taken')).filter(t__isnull=False).order_by('-t')[0]
-            requests.append(r)
-        return sorted(requests, key=lambda item: item.t, reverse=True)
-
-    def _num_queries_by_view(self, filters):
-        queryset = models.Request.objects.filter(*filters).values_list('view_name').annotate(t=Count('queries')).order_by('-t')[:5]
-        views = [r[0] for r in queryset[:6]]
-        requests = []
-        for view in views:
-            try:
-                r = models.Request.objects.filter(view_name=view, *filters).annotate(t=Count('queries')).order_by('-t')[0]
-                requests.append(r)
-            except IndexError:
-                pass
-        return sorted(requests, key=lambda item: item.t, reverse=True)
+    def _load_requests(self, *row_lists):
+        """Replace the rows in each list by their requests, loaded together"""
+        db_times = {row['pk']: row['db_time'] for rows in row_lists for row in rows}
+        requests = models.Request.objects.prefetch_related('response').in_bulk(list(db_times))
+        for pk, silk_request in requests.items():
+            silk_request.sql_time_taken = db_times[pk]
+        # A request may have been garbage collected since its row was read
+        return [[requests[row['pk']] for row in rows if row['pk'] in requests] for rows in row_lists]
 
     def _create_context(self, request):
         raw_filters = self.filters_manager.get(request)
         filters = [BaseFilter.from_dict(filter_d) for _, filter_d in raw_filters.items()]
-        avg_overall_time = self._avg_num_queries(filters)
+        time_taken, num_queries, db_time = self._request_figures(filters)
+        longest_queries_by_view, most_time_spent_in_db, most_queries = self._load_requests(
+            time_taken.highest_of_slowest_views(),
+            db_time.highest_of_busiest_views(),
+            num_queries.highest_of_busiest_views(),
+        )
         c = {
             'request': request,
-            'num_requests': models.Request.objects.filter(*filters).count(),
+            'num_requests': num_queries.count,
             'num_profiles': models.Profile.objects.filter(*filters).count(),
-            'avg_num_queries': avg_overall_time,
-            'avg_time_spent_on_queries': self._avg_time_spent_on_queries(filters),
-            'avg_overall_time': self._avg_overall_time(filters),
-            'longest_queries_by_view': self._longest_query_by_view(filters),
-            'most_time_spent_in_db': self._time_spent_in_db_by_view(filters),
-            'most_queries': self._num_queries_by_view(filters),
+            'avg_num_queries': num_queries.average,
+            'avg_time_spent_on_queries': db_time.average,
+            'avg_overall_time': time_taken.average,
+            'longest_queries_by_view': longest_queries_by_view,
+            'most_time_spent_in_db': most_time_spent_in_db,
+            'most_queries': most_queries,
             'filters': raw_filters
         }
         c.update(csrf(request))

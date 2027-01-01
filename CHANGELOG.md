@@ -4,6 +4,7 @@
 **Fixes:**
 
  - The requests list loads each request's response and SQL time with the page, instead of two queries per listed request
+ - The summary page reads the recorded queries once, instead of several times for each figure (#843)
 
 **Maintenance and Cleanup:**
 
