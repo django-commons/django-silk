@@ -1,4 +1,5 @@
 from datetime import timedelta
+from unittest.mock import patch
 
 from django.db import connection
 from django.test import TestCase
@@ -6,6 +7,7 @@ from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from silk.middleware import silky_reverse
+from silk.views.summary import SummaryView
 
 from .factories import RequestMinFactory, ResponseFactory, SQLQueryFactory
 from .test_lib.assertion import dict_contains
@@ -71,6 +73,20 @@ class TestSummaryView(TestCase):
         context = self.get_context()
         for requests in ('longest_queries_by_view', 'most_time_spent_in_db', 'most_queries'):
             self.assertRequests(context[requests], [request])
+
+    def test_request_deleted_while_the_page_loads(self):
+        kept = add_request('kept', 100, [10])
+        deleted = add_request('deleted', 200, [20, 30])
+        load_requests = SummaryView._load_requests
+
+        def delete_and_load(view, *row_lists):
+            deleted.delete()
+            return load_requests(view, *row_lists)
+
+        with patch.object(SummaryView, '_load_requests', delete_and_load):
+            context = self.get_context()
+        for requests in ('longest_queries_by_view', 'most_time_spent_in_db', 'most_queries'):
+            self.assertRequests(context[requests], [kept])
 
     def test_filters_apply_to_every_figure(self):
         recent = add_request('a', 100, [10])
