@@ -8,6 +8,9 @@ from django.template import Context, Template
 
 from silk.profiling.dynamic import is_str_typ
 
+# autopep8 takes quadratic time, so longer code is left unformatted
+MAX_FORMATTED_LENGTH = 2000
+
 template = """\
 from django.test import Client
 c = Client()
@@ -46,7 +49,7 @@ def gen(path, method=None, query_params=None, data=None, content_type=None):
         context['data'] = data
         context['query_params'] = query_params
     code = t.render(Context(context, autoescape=False))
-    if autopep8:
+    if autopep8 and len(code) < MAX_FORMATTED_LENGTH:
         # autopep8 is not a hard requirement, so we check if it's available
         # if autopep8 is available, we use it to format the code and do things
         # like remove long lines and improve readability
