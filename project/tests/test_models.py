@@ -315,6 +315,19 @@ class ResponseTest(TestCase):
         self.obj.encoded_headers = '{"content-type": "some_data"}'
         self.assertEqual(self.obj.content_type, "some_data")
 
+    def test_raw_body_for_display(self):
+        for content_type, content, expected in [
+            ('text/html; charset=iso-8859-1', b'caf\xe9\n', 'café\n'),
+            ('application/problem+json', b'{"ok": true}', '{"ok": true}'),
+            ('text/plain; charset=unknown', b'hello', b'hello'),
+            ('text/plain', b'\xff', b'\xff'),
+            ('application/octet-stream', b'abc', b'abc'),
+        ]:
+            with self.subTest(content_type=content_type):
+                self.obj.raw_body = base64.b64encode(content).decode('ascii')
+                self.obj.encoded_headers = json.dumps({'Content-Type': content_type})
+                self.assertEqual(self.obj.raw_body_for_display, expected)
+
     def test_raw_body_decoded_decompresses_gzip_response(self):
         content = b'hello from gzip'
         self.obj.raw_body = base64.b64encode(gzip.compress(content)).decode('ascii')

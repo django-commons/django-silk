@@ -25,7 +25,7 @@ class Raw(View):
                 body = silk_request.raw_body if subtyp == 'raw' else silk_request.body
             elif typ == 'response':
                 Logger.debug(silk_request.response.raw_body_decoded)
-                body = silk_request.response.raw_body_decoded if subtyp == 'raw' else silk_request.response.body
+                body = silk_request.response.raw_body_for_display if subtyp == 'raw' else silk_request.response.body
             return render(request, 'silk/raw.html', {
                 'body': body
             })

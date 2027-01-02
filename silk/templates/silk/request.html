@@ -78,7 +78,7 @@
             {% endif %}
             {% if silk_request.response.raw_body %}
                 {% heading 'Raw Response Body' %}
-                {% with raw_body=silk_request.response.raw_body_decoded %}
+                {% with raw_body=silk_request.response.raw_body_for_display %}
                     {% if raw_body|length > 1000 %}
                         The raw response body is <b>{{ raw_body|length }}</b> characters long
                         and hence is <b>too big</b> to show here.

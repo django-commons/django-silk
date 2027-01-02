@@ -251,6 +251,19 @@ class Response(models.Model):
         return CaseInsensitiveDictionary(raw)
 
     @property
+    def raw_body_for_display(self):
+        from silk.model_factory import _is_json, _parse_content_type, content_types_js
+
+        raw = self.raw_body_decoded
+        content_type, charset = _parse_content_type(self.content_type or '')
+        if not (content_type.startswith('text/') or _is_json(content_type) or content_type in content_types_js):
+            return raw
+        try:
+            return raw.decode(charset or 'utf-8')
+        except (LookupError, ValueError):
+            return raw
+
+    @property
     def raw_body_decoded(self):
         raw_body = base64.b64decode(self.raw_body)
         if self.headers.get('content-encoding') == 'gzip':
