@@ -4,6 +4,7 @@
 **Fixes:**
 
  - The requests list loads each request's response and SQL time with the page, instead of two queries per listed request
+ - The summary page reads the recorded queries once, instead of several times for each figure (#843). On PostgreSQL it uses a server-side cursor: behind PgBouncer in transaction pooling mode, set [`DISABLE_SERVER_SIDE_CURSORS`](https://docs.djangoproject.com/en/stable/ref/databases/#transaction-pooling-and-server-side-cursors) to `True`
 
 **Maintenance and Cleanup:**
 
