@@ -363,6 +363,8 @@ def foo():
     print(4)
 ```
 
+Profiling a block of code with `start_line` and `end_line` rebuilds the function from its source on the first request, which runs the function's decorators again. A decorator with side effects, such as Django's `@receiver`, then takes effect twice, so the signal handler runs twice. If the function was wrapped after it was defined, as in `view = login_required(view)`, the wrapper would be lost, so Silk raises a `ValueError` instead. It does the same for a function that uses variables of an enclosing function.
+
 Note that dynamic profiling behaves in a similar fashion to that of the python mock framework in that
 we modify the function in-place e.g:
 

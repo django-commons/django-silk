@@ -66,6 +66,81 @@ def lines(calls):
     calls.append('d')
 
 
+def refuse(func):
+    @wraps(func)
+    def wrapper(*args, **kwargs):
+        raise PermissionError
+    return wrapper
+
+
+@refuse
+def decorated_in_source():
+    pass
+
+
+def decorated_later():
+    pass
+    pass
+
+
+decorated_later = refuse(decorated_later)
+
+
+def refuse_without_wraps(func):
+    def wrapper(*args, **kwargs):
+        func()
+        raise PermissionError
+    return wrapper
+
+
+decorated_without_wraps = refuse_without_wraps(foo)
+
+
+def is_allowed():
+    return True
+
+
+def check_with_defaults(foo, is_allowed):
+    def wrapper(foo=foo, *, is_allowed=is_allowed):
+        if not is_allowed():
+            raise PermissionError
+        return foo()
+    return wrapper
+
+
+decorated_with_defaults = check_with_defaults(lambda: 'secret', lambda: False)
+
+
+def mark(func):
+    func.required_role = 'user'
+    func.cache = cache = []
+    func.get_cache = lambda: cache
+    return func
+
+
+@mark
+def marked():
+    pass
+
+
+marked.required_role = 'admin'
+
+
+def multi_line_strings():
+    name = 'x'
+    plain = """a
+b
+    c"""
+    formatted = f"""{name}
+b"""
+    joined = 'a\
+b'
+    return [
+        plain,
+        formatted, joined,
+    ]
+
+
 counter = 0
 
 
@@ -202,6 +277,63 @@ class TestInjectContextManager(TestCase):
         for blocks in ([(1, 3, 'x'), (2, 4, 'y')], [(2, 4, 'y'), (1, 3, 'x')]):
             with self.subTest(blocks=blocks), self.assertRaisesMessage(ValueError, 'partly overlap'):
                 self._run(*blocks)
+
+    def test_decorator_in_source_is_kept(self):
+        with patch(f'{__name__}.decorated_in_source', decorated_in_source):
+            for _ in range(3):
+                inject_context_manager_func(__name__, 'decorated_in_source', 1, 2, 'block')
+                profile_function_or_method(__name__, 'decorated_in_source', 'whole')
+            with self.assertRaises(PermissionError):
+                decorated_in_source()
+
+    def test_decorator_applied_later_is_not_removed(self):
+        for name in ('decorated_later', 'decorated_without_wraps'):
+            func = globals()[name]
+            with self.subTest(name=name), patch(f'{__name__}.{name}', func):
+                for _ in range(2):
+                    with self.assertRaisesMessage(ValueError, 'would lose a decorator'):
+                        inject_context_manager_func(__name__, name, 1, 2, 'block')
+                    self.assertIs(globals()[name], func)
+
+    def test_default_arguments_are_kept(self):
+        original = decorated_with_defaults
+        with patch(f'{__name__}.decorated_with_defaults', original):
+            inject_context_manager_func(__name__, 'decorated_with_defaults', 1, 2, 'block')
+            self.assertIsNot(decorated_with_defaults, original)
+            self.assertEqual(decorated_with_defaults.__defaults__, original.__defaults__)
+            with self.assertRaises(PermissionError):
+                decorated_with_defaults()
+
+    def test_attributes_set_later_are_kept(self):
+        with patch(f'{__name__}.lines', lines), patch.dict(vars(lines), {'required_role': 'admin'}):
+            profiled = []
+            for _ in range(2):
+                for start_line, end_line in ((1, 2), (2, 3)):
+                    inject_context_manager_func(__name__, 'lines', start_line, end_line, 'block')
+                    profile_function_or_method(__name__, 'lines', 'whole')
+                    self.assertEqual(lines.required_role, 'admin')
+                profiled.append(lines)
+            self.assertIs(profiled[0], profiled[1])
+
+    def test_attributes_changed_later_are_kept(self):
+        original_cache = marked.cache
+        with patch(f'{__name__}.marked', marked):
+            inject_context_manager_func(__name__, 'marked', 1, 2, 'block')
+            self.assertEqual(marked.required_role, 'admin')
+            self.assertIsNot(marked.cache, original_cache)
+            self.assertIs(marked.cache, marked.get_cache())
+
+    def test_multi_line_strings_are_unchanged(self):
+        expected = multi_line_strings()
+        for blocks in ([(1, 12)], [(1, 4), (1, 8)], [(4, 6), (6, 8)]):
+            with self.subTest(blocks=blocks), patch(f'{__name__}.multi_line_strings', multi_line_strings):
+                for start_line, end_line in blocks:
+                    inject_context_manager_func(__name__, 'multi_line_strings', start_line, end_line, 'block')
+                self.assertEqual(multi_line_strings(), expected)
+
+    def test_block_starting_inside_a_string(self):
+        with self.assertRaisesMessage(ValueError, 'Line 2 (block) of function multi_line_strings is not the start'):
+            inject_context_manager_func(__name__, 'multi_line_strings', 2, 4, 'block')
 
     def test_function_can_change_a_global(self):
         with patch(f'{__name__}.count', count), patch(f'{__name__}.counter', 0):
