@@ -22,7 +22,7 @@ content_type='{{ content_type }}'){% endif %}
 
 def _encode_query_params(query_params):
     try:
-        query_params = urlencode(query_params)
+        query_params = urlencode(query_params, doseq=True)
     except TypeError:
         pass
     return '?' + query_params
@@ -43,7 +43,7 @@ def gen(path, method=None, query_params=None, data=None, content_type=None):
     else:
         if query_params:
             query_params = _encode_query_params(query_params)
-            path += query_params
+            context['path'] += query_params
         if is_str_typ(data):
             data = "'%s'" % data
         context['data'] = data
