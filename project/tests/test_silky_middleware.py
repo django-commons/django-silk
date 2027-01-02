@@ -6,7 +6,7 @@ from django.urls import reverse, set_script_prefix
 from silk.config import SilkyConfig
 from silk.errors import SilkNotConfigured
 from silk.middleware import SilkyMiddleware, _should_intercept
-from silk.models import Request
+from silk.models import Request, Response
 
 from .util import mock_data_collector
 
@@ -231,3 +231,23 @@ class TestShouldIntercept(TestCase):
             self.assertFalse(should_intercept)
         finally:
             set_script_prefix('/')
+
+
+class TestDuplicateMiddleware(TestCase):
+    def test_duplicate_middleware_records_request_and_response_once(self):
+        """
+        Regression test for
+        https://github.com/django-commons/django-silk/issues/430
+
+        Listing SilkyMiddleware twice in MIDDLEWARE must not intercept the
+        request twice or record the response twice. The second Response
+        insert used to raise an IntegrityError on silk_response.request_id.
+        """
+        with self.modify_settings(MIDDLEWARE={
+            'append': 'silk.middleware.SilkyMiddleware',
+        }):
+            response = self.client.get(reverse('example_app:index'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(Request.objects.count(), 1)
+        self.assertEqual(Response.objects.count(), 1)

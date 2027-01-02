@@ -157,6 +157,12 @@ class SilkyMiddleware:
 
     @silk_meta_profiler()
     def process_request(self, request):
+        if getattr(request, 'silk_is_intercepted', False):
+            # Another SilkyMiddleware instance already intercepted this request
+            # (e.g. the middleware is listed twice in MIDDLEWARE). Do not clear
+            # the collector or record the request a second time.
+            return
+
         DataCollector().clear()
 
         if not _should_intercept(request):
@@ -211,6 +217,10 @@ class SilkyMiddleware:
             Logger.debug('Process response done.')
 
     def process_response(self, request, response):
+        if getattr(request, 'silk_response_processed', False):
+            # Another SilkyMiddleware instance already recorded this response
+            # (e.g. the middleware is listed twice in MIDDLEWARE).
+            return response
         max_attempts = 2
         attempts = 1
         if getattr(request, 'silk_is_intercepted', False):
@@ -219,6 +229,7 @@ class SilkyMiddleware:
                     Logger.debug('Retrying _process_response; attempt %s' % attempts)
                 try:
                     self._process_response(request, response)
+                    request.silk_response_processed = True
                     break
                 except (AttributeError, DatabaseError):
                     if attempts >= max_attempts:
