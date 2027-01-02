@@ -1,3 +1,4 @@
+import builtins
 import re
 
 from django.template import Library
@@ -62,9 +63,11 @@ def silk_date_time(dt):
     return _silk_date_time(dt)
 
 
-@register.filter
-def sorted(value):
-    return sorted(value)
+@register.filter(name='sorted')
+def sorted_filter(value):
+    # Call the builtin explicitly: defining a module-level ``sorted`` would
+    # shadow it, so ``sorted(value)`` here used to recurse into this filter.
+    return builtins.sorted(value)
 
 
 @stringfilter

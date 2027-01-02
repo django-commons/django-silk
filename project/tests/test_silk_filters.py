@@ -1,9 +1,10 @@
 from datetime import datetime, timezone
 
+from django.template import Context, Template
 from django.test import TestCase
 from freezegun import freeze_time
 
-from silk.templatetags.silk_filters import silk_date_time
+from silk.templatetags.silk_filters import silk_date_time, sorted_filter
 
 
 @freeze_time('2024-05-17 18:30:00')
@@ -27,3 +28,13 @@ class TestSilkDateTime(TestCase):
     def test_earlier_day_does_not_lose_the_second_near_its_end(self):
         dt = datetime(2024, 5, 16, 23, 59, 59, 999999, tzinfo=timezone.utc)
         self.assertEqual(silk_date_time(dt), '2024.05.16 23:59:59.999')
+
+
+class TestSortedFilter(TestCase):
+    def test_returns_sorted_list(self):
+        self.assertEqual(sorted_filter([3, 1, 2]), [1, 2, 3])
+
+    def test_in_template(self):
+        template = Template('{% load silk_filters %}{{ value|sorted|join:"," }}')
+        rendered = template.render(Context({'value': [3, 1, 2]}))
+        self.assertEqual(rendered, '1,2,3')
