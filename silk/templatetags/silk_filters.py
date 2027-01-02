@@ -48,8 +48,10 @@ def hash(h, key):
 
 
 def _silk_date_time(dt):
-    today = timezone.now().date()
-    if dt.date() == today:
+    now = timezone.now()
+    if timezone.is_aware(dt):
+        now = now.astimezone(dt.tzinfo)
+    if dt.date() == now.date():
         fmt = '%H:%M:%S'
     else:
         fmt = '%Y.%m.%d %H:%M:%S'
