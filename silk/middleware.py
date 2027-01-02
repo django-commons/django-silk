@@ -10,7 +10,7 @@ from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from silk import models
-from silk.collector import DataCollector
+from silk.collector import TYP_PROFILES, DataCollector
 from silk.config import SilkyConfig
 from silk.errors import SilkNotConfigured
 from silk.model_factory import RequestModelFactory, ResponseModelFactory
@@ -97,6 +97,31 @@ def _should_record_response(response):
     return response.status_code in status_codes
 
 
+def _set_view_name(request):
+    collector = DataCollector()
+    silk_request = collector.request
+    if not silk_request:
+        return
+
+    # Keep the callback's time and queries out of the application profile.
+    collector.stop_python_profiler()
+    silk_request.end_time = timezone.now()
+    # @silk_profile registers profiles even without a current request.
+    profiles = collector.profiles
+    collector.objects[TYP_PROFILES] = {}
+    collector.request = None
+    try:
+        name = config.SILKY_VIEW_NAME_FUNC(request)
+        # Reject names the database cannot store before saving the response.
+        if isinstance(name, str) and b'\x00' not in name.encode('utf-8'):
+            silk_request.view_name = name.strip() or silk_request.view_name
+    except Exception:
+        Logger.warning('SILKY_VIEW_NAME_FUNC failed, keeping the resolved view name', exc_info=True)
+    finally:
+        collector.request = silk_request
+        collector.objects[TYP_PROFILES] = profiles
+
+
 class TestMiddleware:
     def process_response(self, request, response):
         return response
@@ -115,6 +140,8 @@ class SilkyMiddleware:
                   "Authentication or Message Django's middlewares")
             )
         _validate_intercept_status_codes(config.SILKY_INTERCEPT_STATUS_CODES)
+        if config.SILKY_VIEW_NAME_FUNC is not None and not callable(config.SILKY_VIEW_NAME_FUNC):
+            raise SilkNotConfigured(_("SILKY_VIEW_NAME_FUNC must be a callable"))
 
         self.get_response = get_response
 
@@ -199,7 +226,7 @@ class SilkyMiddleware:
                     silk_request = None
                 elif silk_request:
                     ResponseModelFactory(response).construct_response_model()
-                    silk_request.end_time = timezone.now()
+                    silk_request.end_time = silk_request.end_time or timezone.now()
                     collector.finalise()
                 else:
                     Logger.error(
@@ -218,6 +245,8 @@ class SilkyMiddleware:
         max_attempts = 2
         attempts = 1
         if getattr(request, 'silk_is_intercepted', False):
+            if config.SILKY_VIEW_NAME_FUNC is not None and _should_record_response(response):
+                _set_view_name(request)
             while attempts <= max_attempts:
                 if attempts > 1:
                     Logger.debug('Retrying _process_response; attempt %s' % attempts)

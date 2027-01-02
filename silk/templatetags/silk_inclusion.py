@@ -1,14 +1,19 @@
 from django.template import Library
 
+from silk.config import SilkyConfig
+
 register = Library()
 
 
 def request_summary(silk_request):
-    return {'silk_request': silk_request}
+    return {
+        'silk_request': silk_request,
+        'show_view_name': SilkyConfig().SILKY_VIEW_NAME_FUNC is not None,
+    }
 
 
 def request_summary_row(silk_request):
-    return {'silk_request': silk_request}
+    return request_summary(silk_request)
 
 
 def request_menu(request, silk_request):
