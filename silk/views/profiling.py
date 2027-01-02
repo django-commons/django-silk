@@ -126,8 +126,8 @@ class ProfilingView(View):
 
     @method_decorator(login_possibly_required)
     @method_decorator(permissions_possibly_required)
-    def post(self, request):
+    def post(self, request, *args, **kwargs):
         filters = filters_from_request(request)
         filters_as_dict = {ident: f.as_dict() for ident, f in filters.items()}
         self.filters_manager.save(request, filters_as_dict)
-        return render(request, 'silk/profiling.html', self._create_context(request))
+        return render(request, 'silk/profiling.html', self._create_context(request, *args, **kwargs))

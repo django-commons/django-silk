@@ -3,6 +3,7 @@ from unittest.mock import Mock
 from django.test import TestCase
 
 from silk.middleware import silky_reverse
+from silk.models import Profile, Request
 from silk.views.profiling import ProfilingView
 
 from .test_lib.assertion import dict_contains
@@ -93,6 +94,22 @@ class TestProfilingContext(TestCase):
             'options_func_names': ProfilingView()._get_function_names()
         }, context))
         self.assertIn('results', context)
+
+    def test_post_filters_for_one_request(self):
+        request = Request.objects.create(path='/test/', method='GET')
+        slow = Profile.objects.create(request=request, time_taken=100)
+        fast = Profile.objects.create(request=request, time_taken=10)
+        Profile.objects.create(time_taken=100)
+        url = silky_reverse('request_profiling', kwargs={'request_id': request.id})
+
+        response = self.client.post(url, {
+            'filter-overalltime-value': '50',
+            'filter-overalltime-typ': 'OverallTimeFilter',
+        })
+        self.assertEqual(response.context['results'], [slow])
+
+        response = self.client.post(url, {'clear_filters': '1'})
+        self.assertCountEqual(response.context['results'], [slow, fast])
 
     def test_view_without_session_and_auth_middlewares(self):
         """
